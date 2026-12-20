@@ -3275,11 +3275,11 @@ func (a *app) command(msg string) bool {
 			a.problem(cacheWarning)
 		}
 	case "/compact":
-		if len(args) != 0 {
+		if len(args) > 1 || (len(args) == 1 && args[0] != "force") {
 			bad()
 			break
 		}
-		a.compactContext()
+		a.compactContext(len(args) == 1)
 	case "/clear":
 		if len(args) != 0 {
 			bad()

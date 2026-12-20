@@ -154,7 +154,7 @@ hoshi --name "读书笔记" @notes.md "概括第三章"
 | `:session` · `:history` | 会话信息 · 搜索并恢复历史会话 |
 | `:new` · `:fork` · `:tree` | 新建会话 · 分支 · 切换分支 |
 | `:tabnew` · `:tabfork [任务]` · `:tabs` · `:tabclose` · `:tabdiff` | 多标签模式：新建标签 · 分叉标签（可选直接附带任务）· 标签列表 · 隐藏标签 · 查看标签 diff |
-| `:compact` | 压缩上下文摘要 |
+| `:compact [force]` | 压缩历史。若默认保留范围覆盖整个会话，使用 [force](docs/configuration.md#context-compaction) 尝试缩小保留范围 |
 | `:tokens` · `:changes` | Token 用量 · 本轮文件变更 |
 | `:index` | 工作区检索（XERJ） |
 | `:export` · `:update` · `:lang` | 导出 · 更新 · 语言 |

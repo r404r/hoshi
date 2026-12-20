@@ -26,14 +26,31 @@ func TestPiRunSettingsMergeProjectAndModelOverrides(t *testing.T) {
 		}
 	}
 	settings := LoadPiRunSettings(cwd)
-	if reserve, recent := settings.compactionTokens("openai", "demo"); reserve != 30 || recent != 0 {
+	if reserve, recent := settings.compactionTokens("openai", "demo", 8192); reserve != 30 || recent != 0 {
 		t.Fatalf("model compaction settings = %d/%d", reserve, recent)
 	}
-	if reserve, recent := settings.compactionTokens("openai", "other"); reserve != 80 || recent != piKeepRecent {
+	if reserve, recent := settings.compactionTokens("openai", "other", 0); reserve != 80 || recent != piKeepRecent {
 		t.Fatalf("compaction settings = %d/%d", reserve, recent)
 	}
 	policy := settings.RetryPolicy()
 	if policy.MaxRetries != 5 || policy.BaseDelay != 12*time.Millisecond || policy.MaxDelay != 80*time.Millisecond {
 		t.Fatalf("retry settings = %+v", policy)
+	}
+}
+
+func TestCompactionWindowDefaults(t *testing.T) {
+	var s PiRunSettings
+	for _, tc := range []struct{ window, reserve, recent int }{
+		{0, 16384, 20000}, {8192, 2730, 2048}, {16384, 5461, 4096}, {32768, 10922, 8192}, {131072, 16384, 20000},
+	} {
+		if r, k := s.compactionTokens("local", "model", tc.window); r != tc.reserve || k != tc.recent {
+			t.Errorf("window %d: got %d/%d", tc.window, r, k)
+		}
+	}
+	big, zero := 12000, 0
+	s.Compaction.KeepRecentTokens = &big
+	s.Compaction.ReserveTokens = &zero
+	if r, k := s.compactionTokens("local", "model", 8192); r != 0 || k != big {
+		t.Fatalf("overrides lost: %d/%d", r, k)
 	}
 }

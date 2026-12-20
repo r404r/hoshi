@@ -53,7 +53,7 @@ func (a *app) commandCatalog(tabs, xerj, skills bool) []slashCommand {
 		{"/name", a.tr("设置当前会话名称", "Set session display name", "現在の会話名を設定"), nil},
 		{"/session", a.tr("显示会话信息与统计", "Show session info and stats", "会話情報と統計を表示"), nil},
 		{"/new", a.tr("新建会话", "Start a new session", "新しい会話を開始"), nil},
-		{"/compact", a.tr("压缩上下文摘要", "Compact history into a summary", "文脈を要約圧縮"), nil},
+		{"/compact", a.tr("压缩上下文摘要", "Compact history into a summary", "文脈を要約圧縮"), []string{"force"}},
 		{"/tree", a.tr("切换会话分支", "Navigate session branches", "会話の分岐を移動"), nil},
 		{"/fork", a.tr("从一条用户消息创建会话分支", "Fork at a user message", "ユーザーメッセージから分岐"), nil},
 		{"/clone", a.tr("克隆当前会话分支", "Clone the active branch", "現在の分岐を複製"), nil},
@@ -544,7 +544,7 @@ func (a *app) editMessage(initial string) {
 	a.line(a.tr("长消息已放入输入框，按 Enter 发送。", "Message loaded into the draft. Press Enter to send.", "入力欄に読み込みました。Enter で送信します。"))
 }
 
-func (a *app) compactContext() {
+func (a *app) compactContext(force bool) {
 	unlock, lockErr := a.history.TrySessionTurn(a.session)
 	if lockErr != nil {
 		a.problem(lockErr)
@@ -555,13 +555,15 @@ func (a *app) compactContext() {
 	if a.session.Pi != nil {
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 		defer cancel()
-		changed, err := a.compactPiContext(ctx)
+		changed, err := a.compactPiContext(ctx, force)
 		if err != nil {
 			a.problem(err)
 		} else if changed {
 			a.line(a.tr("已压缩上下文。", "Context compacted.", "文脈を圧縮しました。"))
+		} else if force {
+			a.line(a.tr("没有可单独压缩的早期消息。", "No earlier messages can be compacted separately.", "個別に要約できる過去のメッセージがありません。"))
 		} else {
-			a.line(a.tr("当前上下文较短，无需压缩。", "Current context is already short; nothing to compact.", "現在の文脈は短いため圧縮は不要です。"))
+			a.line(fmt.Sprintf(a.tr("未生成摘要。可用 %s 尝试缩小保留范围。", "No summary created. Try %s to retain less history.", "要約を作成できませんでした。%s で保持範囲を縮小できます。"), a.displayCommand("/compact force")))
 		}
 		return
 	}
@@ -572,7 +574,7 @@ func (a *app) compactContext() {
 			history = append(history, chat.Pair{User: t.User, Assistant: t.Assistant})
 		}
 	}
-	if len(history) < 2 {
+	if len(history) == 0 || (len(history) < 2 && !force) {
 		a.line(a.tr("当前上下文较短，无需压缩。", "Current context is already short; nothing to compact.", "現在の文脈は短いため圧縮は不要です。"))
 		return
 	}

@@ -49,6 +49,32 @@ Supported Hoshi sections are `aws`, `openai`, `chat`, `history`, `images`, `inde
 
 The old `~/.config/hoshi/config.toml` supplies Hoshi defaults when present. Shared JSON fields and the `hoshi` object can override their corresponding TOML fields. Copying an ordinary Pi file retains Hoshi’s separate path policy. New settings should use Pi's JSON structure. See [the Pi settings reference](https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/docs/settings.md) for the full upstream schema.
 
+## Context compaction
+
+In NORMAL mode, run `:compact` to summarize older messages. In slash-command mode use `/compact`. If the retention target keeps all messages, try `:compact force`. This relaxes the target for one attempt, keeping the latest turn or splitting a long tool sequence at an assistant message. A tool call stays with its results. A lone user message cannot be split. Compaction appends a checkpoint to the active Pi branch and leaves the original entries in the session file.
+
+Hoshi uses the last valid provider usage and estimates subsequent messages. The footer shows an estimate of the active context. A turn's cumulative input can be much larger because each tool round sends history again.
+
+For a known context window, automatic compaction reserves one third of the window (up to 16,384 tokens) and targets one quarter for recent history (up to 20,000 tokens). With a 32,768-token window the defaults are 10,922 and 8,192. A larger configured output allowance can trigger earlier compaction on local models. An unknown window disables proactive checks and keeps the original retention default.
+
+Explicit settings override these defaults. To tune just one model, add a top-level `compaction` object in `~/.config/hoshi/settings.json`. Replace `llamacpp/local-model` with your provider and model IDs.
+
+```json
+{
+  "compaction": {
+    "enabled": true,
+    "modelOverrides": {
+      "llamacpp/local-model": {
+        "reserveTokens": 10000,
+        "keepRecentTokens": 8000
+      }
+    }
+  }
+}
+```
+
+When a service such as llama.cpp rejects a request for exceeding its context window, Hoshi can relax retention and retry once after a successful summary. Completed tools are not run again by this retry. Set `compaction.enabled` to `false` to disable automatic compaction and recovery. Manual compaction remains available. The summary request and retained messages must still fit the model window. If a single file or tool result is too large, request smaller sections or start a new session.
+
 ## Output token limits
 
 Hoshi does not add a default output-token ceiling to local or cloud model requests. When `max_output_tokens` is unset (or `0`), the provider applies its model default. `--max-output-tokens` and `chat.max_output_tokens` remain optional explicit overrides. Provider maximums, model context windows, and service-side truncation still apply.

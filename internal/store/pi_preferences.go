@@ -109,10 +109,16 @@ func (s PiRunSettings) RetryPolicy() *chat.RetryPolicy {
 	return policy
 }
 
-func (s PiRunSettings) compactionTokens(provider, model string) (reserve, recent int) {
+func (s PiRunSettings) compactionTokens(provider, model string, window int) (reserve, recent int) {
+	// Leave space for the summary, instructions and tools on small windows.
+	// Only scale defaults: a configured zero is also an explicit choice.
+	reserve, recent = piCompactReserve, piKeepRecent
+	if window > 0 {
+		reserve, recent = min(reserve, window/3), min(recent, window/4)
+	}
 	override := s.Compaction.ModelOverrides[provider+"/"+model]
-	reserve = piNonnegative(override.ReserveTokens, piNonnegative(s.Compaction.ReserveTokens, piCompactReserve))
-	recent = piNonnegative(override.KeepRecentTokens, piNonnegative(s.Compaction.KeepRecentTokens, piKeepRecent))
+	reserve = piNonnegative(override.ReserveTokens, piNonnegative(s.Compaction.ReserveTokens, reserve))
+	recent = piNonnegative(override.KeepRecentTokens, piNonnegative(s.Compaction.KeepRecentTokens, recent))
 	return reserve, recent
 }
 

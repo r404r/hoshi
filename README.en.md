@@ -110,7 +110,7 @@ Attach the `.log` files from that run to your report. The frontend, newly starte
 | `/session` · `/history` | Session info · search and resume sessions |
 | `/new` · `/fork` · `/tree` | New session · branch · switch branches |
 | `/tabnew` · `/tabfork [task]` · `/tabs` · `/tabclose` · `/tabdiff` | Tab mode: new tab · fork tab (with optional task) · tab list · hide tab · show tab diff |
-| `/compact` | Compact history into a summary |
+| `/compact [force]` | Summarize history. Use [force](docs/configuration.md#context-compaction) to retain less history if needed. |
 | `/tokens` · `/changes` | Token usage · file changes this turn |
 | `/index` | Workspace search (XERJ) |
 | `/export` · `/update` · `/lang` | Export · update · language |
