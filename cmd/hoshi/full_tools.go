@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/iamcheyan/hoshi/internal/chat"
+	"github.com/iamcheyan/hoshi/internal/subprocess"
 )
 
 const (
@@ -507,6 +508,7 @@ func runShellToolWithOutputLimits(ctx context.Context, raw string, update func(s
 		shell, argv = "cmd", []string{"/C", command}
 	}
 	cmd := exec.CommandContext(ctx, shell, argv...)
+	subprocess.Isolate(cmd)
 	configureShellCommand(cmd)
 	cmd.WaitDelay = time.Second
 	file, err := os.CreateTemp("", "hoshi-shell-*.log")
