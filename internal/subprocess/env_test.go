@@ -38,3 +38,11 @@ func TestIsolatePreservesCommandEnvironment(t *testing.T) {
 		t.Error("unexpected override handling")
 	}
 }
+
+func TestExpandEnv(t *testing.T) {
+	t.Setenv("HOSHI_TAB_TOKEN", "private")
+	t.Setenv("HOSHI_NORMAL", "user")
+	if got := ExpandEnv("prefix:$HOSHI_TAB_TOKEN/${HOSHI_NORMAL}"); got != "prefix:/user" {
+		t.Error("unexpected expansion")
+	}
+}

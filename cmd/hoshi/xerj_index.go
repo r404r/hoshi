@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/iamcheyan/hoshi/internal/plugins"
+	"github.com/iamcheyan/hoshi/internal/subprocess"
 )
 
 const xerjIndexModel = "xerj-lexical-" + xerjVersion
@@ -82,6 +83,7 @@ func startIndexXerj(ctx context.Context, binary string) (*indexXerj, error) {
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(value string) bool { return strings.HasPrefix(strings.ToUpper(value), "XERJ_") })
 	// Keep XERJ's per-port discovery metadata within this private directory.
 	cmd.Env = append(cmd.Env, "HOME="+dir, "USERPROFILE="+dir, "XDG_STATE_HOME="+dir, "XDG_DATA_HOME="+dir, "LOCALAPPDATA="+dir, "APPDATA="+dir)
+	subprocess.Isolate(cmd)
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}

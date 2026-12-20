@@ -22,6 +22,7 @@ import (
 
 	"github.com/gofrs/flock"
 	"github.com/iamcheyan/hoshi/internal/fsutil"
+	"github.com/iamcheyan/hoshi/internal/subprocess"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
@@ -390,7 +391,7 @@ func mcpLogin(path, name string, out, stderr io.Writer) int {
 	defer cancel()
 	headers := http.Header{}
 	for k, v := range c.Headers {
-		headers.Set(k, os.ExpandEnv(v))
+		headers.Set(k, subprocess.ExpandEnv(v))
 	}
 	client := mcp.NewClient(&mcp.Implementation{Name: "hoshi", Version: "1"}, nil)
 	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: c.URL, OAuthHandler: handler, HTTPClient: &http.Client{Transport: mcpHeaders{headers: headers, base: http.DefaultTransport}, CheckRedirect: mcpNoRedirect}, MaxRetries: -1}, nil)

@@ -3,6 +3,7 @@
 package subprocess
 
 import (
+	"os"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -37,4 +38,15 @@ func Environment(base []string) []string {
 // and any tool-specific overrides. It never changes the process environment.
 func Isolate(cmd *exec.Cmd) {
 	cmd.Env = Environment(cmd.Environ())
+}
+
+// ExpandEnv prevents a tool configuration from copying internal values
+// into a differently named variable or an HTTP header.
+func ExpandEnv(value string) string {
+	return os.Expand(value, func(key string) string {
+		if internalKey(key, runtime.GOOS == "windows") {
+			return ""
+		}
+		return os.Getenv(key)
+	})
 }

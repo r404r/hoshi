@@ -15,6 +15,8 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/xpty"
 	"github.com/muesli/cancelreader"
+
+	"github.com/iamcheyan/hoshi/internal/subprocess"
 )
 
 var ErrExited = errors.New("tab process exited")
@@ -67,7 +69,8 @@ func Start(parent context.Context, executable string, args []string, cwd string,
 	cmd := exec.CommandContext(ctx, executable, args...)
 	process := configureTabProcess(cmd)
 	cmd.Dir = cwd
-	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
+	// Only the host-supplied values below belong to this tab.
+	cmd.Env = append(subprocess.Environment(cmd.Environ()), "TERM=xterm-256color")
 	cmd.Env = append(cmd.Env, env...)
 	if err = p.Start(cmd); err != nil {
 		cancel()

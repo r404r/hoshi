@@ -244,3 +244,16 @@ func TestSessionClosePreservesDoneErrorAndResizeReturnsErrExited(t *testing.T) {
 		t.Fatalf("Resize after close = %v, want ErrExited", err)
 	}
 }
+
+func TestTabProcessReceivesOnlyExplicitControlSettings(t *testing.T) {
+	t.Setenv("HOSHI_TAB_TOKEN", "stale")
+	t.Setenv("HOSHI_TAB_ID", "stale")
+	s, err := Start(t.Context(), "/bin/sh", []string{"-c", `test "$HOSHI_TAB_ID" = current && test -z "${HOSHI_TAB_TOKEN+x}" && test "$TERM" = xterm-256color`}, "", []string{"HOSHI_TAB_ID=current"}, 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := <-s.Done; err != nil {
+		t.Fatal(err)
+	}
+}
