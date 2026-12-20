@@ -28,6 +28,23 @@ func testPlugin(t *testing.T) string {
 	return root
 }
 
+func TestNeovimImportEnvironment(t *testing.T) {
+	root := testPlugin(t)
+	t.Setenv("HOSHI_TAB_TOKEN", "fixture")
+	t.Setenv("HOSHI_TAB_ID", "42")
+	t.Setenv("HOSHI_TEST_PUBLIC", "visible")
+	script := `assert(vim.env.HOSHI_TAB_TOKEN == nil and vim.env.HOSHI_TAB_ID == nil)
+assert(vim.env.HOSHI_TEST_PUBLIC == "visible")
+vim.api.nvim_set_hl(0, "Normal", {fg="#123456"})`
+	if err := os.WriteFile(filepath.Join(root, "lua", "uat.lua"), []byte(script), 0600); err != nil {
+		t.Fatal(err)
+	}
+	pal, err := loadNeovim(root, "nvim:fixture", true)
+	if err != nil || pal.Foreground != "38;2;18;52;86" {
+		t.Fatal(err, pal.Foreground)
+	}
+}
+
 func TestNeovimCacheHitAndInvalidation(t *testing.T) {
 	root := testPlugin(t)
 	module := filepath.Join(root, "lua", "uat.lua")

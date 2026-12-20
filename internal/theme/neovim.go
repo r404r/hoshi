@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/iamcheyan/hoshi/internal/subprocess"
 )
 
 // Canonical validates identifiers for preferences and config without loading
@@ -135,7 +137,7 @@ func importNeovim(root, name string) (cachedTheme, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, nvim, args...)
 	cmd.Dir = work
-	cmd.Env = append(cmd.Environ(), "XDG_CACHE_HOME="+work, "XDG_STATE_HOME="+work)
+	cmd.Env = append(subprocess.Environment(cmd.Environ()), "XDG_CACHE_HOME="+work, "XDG_STATE_HOME="+work)
 	cmd.Stdin = strings.NewReader(importScript)
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
