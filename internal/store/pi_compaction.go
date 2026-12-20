@@ -203,13 +203,16 @@ func (p PiConversation) Bind(req *chat.Request) {
 		if p.Settings.Compaction.Enabled != nil && !*p.Settings.Compaction.Enabled {
 			return false, nil
 		}
-		if !chat.IsContextOverflow(result) && !piRecoverableLength(result, p.Window, desiredOutput) {
+		overflow := chat.IsContextOverflow(result)
+		if !overflow && !piRecoverableLength(result, p.Window, desiredOutput) {
 			return false, nil
 		}
 		if err := omitPiAttempt(p.Session, assistantID, result.ToolCalls); err != nil {
 			return false, err
 		}
-		return p.Compact(ctx, *req)
+		// A provider rejection can precede our estimate, especially when
+		// the model window is unknown. Keep the one-retry limit in chat.
+		return p.compact(ctx, *req, overflow)
 	}
 }
 

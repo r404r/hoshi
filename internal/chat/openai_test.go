@@ -687,3 +687,22 @@ func TestOpenAICompatibleRejectedOptionalParameter(t *testing.T) {
 		})
 	}
 }
+
+func TestLlamaContextRejections(t *testing.T) {
+	for _, tc := range []struct {
+		body     string
+		overflow bool
+		contains string
+	}{
+		{`{"error":{"code":400,"message":"request (33023 tokens) exceeds the available context size (32768 tokens), try increasing it SECRET_VALUE","type":"exceed_context_size_error","n_prompt_tokens":33023,"n_ctx":32768}}`, true, "input: 33023 tokens, service limit: 32768 tokens"},
+		{`{"error":{"code":400,"type":"exceed_context_size_error"}}`, true, "context limit"},
+		{`{"error":"request (16000 tokens) exceeds the available context size (8192 tokens)"}`, true, "context limit"},
+		{`{"error":{"code":400,"type":"invalid_request_error","message":"invalid context size SECRET_VALUE","n_ctx":32768}}`, false, "HTTP 400"},
+	} {
+		rejection := readOpenAIRejection(strings.NewReader(tc.body))
+		err := openAIRejectionError(400, rejection, false)
+		if IsContextOverflow(Result{Err: err}) != tc.overflow || !strings.Contains(err.Error(), tc.contains) || strings.Contains(err.Error(), "SECRET_VALUE") {
+			t.Errorf("incorrect classification: %s", err)
+		}
+	}
+}
