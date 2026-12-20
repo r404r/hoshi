@@ -43,21 +43,10 @@ func EstimateInput(req Request) int {
 		total += textTokens(system.SystemPrompt())
 	}
 	for _, message := range req.Context {
-		if message.Role == pimsg.RoleSystem || (message.Role == pimsg.RoleAssistant && (message.StopReason == pimsg.StopError || message.StopReason == pimsg.StopAborted)) {
-			continue
+		if message.Role == pimsg.RoleSystem {
+			continue // Already folded above.
 		}
-		size := uint64(8) + textTokens(message.Summary) + textTokens(message.Output)
-		for _, block := range message.ContentBlocks() {
-			size += textTokens(block.Text) + textTokens(block.Thinking) + textTokens(block.Name) + textTokens(string(block.Arguments))
-			if block.Type == pimsg.BlockImage && !req.BlockImages && !req.ImageUnsupported {
-				size += 1200 // Pi history does not carry image dimensions.
-			}
-		}
-		for _, section := range message.Sections {
-			if section.Text != nil {
-				size += textTokens(*section.Text)
-			}
-		}
+		size := uint64(EstimateMessageTokens(message, req.BlockImages || req.ImageUnsupported))
 		if size >= math.MaxInt-total {
 			return math.MaxInt
 		}
@@ -71,6 +60,35 @@ func EstimateInput(req Request) int {
 		total += cost
 	}
 	return int(total)
+}
+
+// EstimateMessageTokens uses the same text and attachment costs for pending
+// requests, projected usage since the last response, and retained history.
+func EstimateMessageTokens(message pimsg.Message, skipImages bool) int {
+	switch message.Role {
+	case pimsg.RoleAssistant:
+		if message.StopReason == pimsg.StopError || message.StopReason == pimsg.StopAborted {
+			return 0
+		}
+	case pimsg.RoleBashExecution:
+		if message.ExcludeFromContext != nil && *message.ExcludeFromContext {
+			return 0
+		}
+	case pimsg.RoleSystem:
+		size := textTokens(message.SystemPrompt())
+		for _, tool := range message.ToolsAdded {
+			size += 8 + textTokens(tool.Name) + textTokens(tool.Description) + textTokens(string(tool.Parameters))
+		}
+		return int(size)
+	}
+	size := uint64(8) + textTokens(message.Summary) + textTokens(message.Command) + textTokens(message.Output)
+	for _, block := range message.ContentBlocks() {
+		size += textTokens(block.Text) + textTokens(block.Thinking) + textTokens(block.Name) + textTokens(string(block.Arguments))
+		if block.Type == pimsg.BlockImage && !skipImages {
+			size += 1200 // Pi history does not carry image dimensions.
+		}
+	}
+	return int(size)
 }
 
 func textTokens(text string) uint64 {

@@ -4,6 +4,8 @@ import (
 	"math"
 	"strings"
 	"testing"
+
+	"github.com/iamcheyan/hoshi/internal/pimsg"
 )
 
 func TestEstimateIncludesAllTurns(t *testing.T) {
@@ -44,5 +46,23 @@ func TestEstimateImageCostSaturates(t *testing.T) {
 	r.Images[0].Width, r.Images[0].Height = math.MaxInt, math.MaxInt
 	if estimate := EstimateInput(r); estimate != math.MaxInt {
 		t.Fatalf("estimate=%d", estimate)
+	}
+}
+
+func TestEstimateMessageTokensSkipsExcludedContent(t *testing.T) {
+	excluded := true
+	for _, msg := range []pimsg.Message{
+		{Role: pimsg.RoleBashExecution, Output: "ignored", ExcludeFromContext: &excluded},
+		{Role: pimsg.RoleAssistant, StopReason: pimsg.StopError},
+		{Role: pimsg.RoleAssistant, StopReason: pimsg.StopAborted},
+	} {
+		if n := EstimateMessageTokens(msg, false); n != 0 {
+			t.Errorf("%s counted %d tokens", msg.Role, n)
+		}
+	}
+	msg := pimsg.Message{Role: pimsg.RoleToolResult}
+	msg.SetContentBlocks([]pimsg.Content{{Type: pimsg.BlockImage}})
+	if delta := EstimateMessageTokens(msg, false) - EstimateMessageTokens(msg, true); delta != 1200 {
+		t.Errorf("image cost = %d", delta)
 	}
 }

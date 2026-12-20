@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -26,34 +25,7 @@ func piRecoverableLength(result chat.Result, window, desiredOutput int) bool {
 		window > 0 && usage.OutputTokens == 0 && float64(usage.UncachedInput()+usage.CacheReadTokens) >= 0.99*float64(window)
 }
 
-func piMessageTokens(message pimsg.Message) int {
-	count := func(text string) int { return len(utf16.Encode([]rune(text))) }
-	chars := count(message.Summary)
-	if message.Role == pimsg.RoleBashExecution {
-		if message.ExcludeFromContext != nil && *message.ExcludeFromContext {
-			return 0
-		}
-		chars += count(message.Command) + count(message.Output)
-	}
-	for _, block := range message.ContentBlocks() {
-		chars += count(block.Text) + count(block.Thinking) + count(block.Name) + count(string(block.Arguments))
-		if block.Type == pimsg.BlockImage {
-			chars += 4800
-		}
-	}
-	for _, section := range message.Sections {
-		if section.Text != nil {
-			chars += count(*section.Text)
-		}
-	}
-	if len(message.ToolsAdded) > 0 {
-		tools, _ := json.Marshal(message.ToolsAdded)
-		chars += count(string(tools))
-	}
-	return (chars + 3) / 4
-}
-
-// piProjectedTokens uses real usage only when it describes the current projection.
+// PiProjectedTokens uses real usage only when it describes the current projection.
 func PiProjectedTokens(projected pisession.Projection, branch []pisession.Entry) int {
 	invalidated := map[string]bool{}
 	for _, entry := range branch {
@@ -76,16 +48,16 @@ func PiProjectedTokens(projected pisession.Projection, branch []pisession.Entry)
 					return used + trailing
 				}
 			}
-			trailing += piMessageTokens(msg)
+			trailing += chat.EstimateMessageTokens(msg, false)
 		}
 	}
 	var estimated int
 	if system := pimsg.CurrentSystemMessage(projected.Messages); system != nil {
-		estimated = piMessageTokens(*system)
+		estimated = chat.EstimateMessageTokens(*system, false)
 	}
 	for _, message := range projected.Messages {
 		if message.Role != pimsg.RoleSystem {
-			estimated += piMessageTokens(message)
+			estimated += chat.EstimateMessageTokens(message, false)
 		}
 	}
 	return estimated
@@ -121,7 +93,7 @@ func piCompactionCut(entries []pisession.ProjectedEntry, start, budget int) (cut
 	var recent int
 	for i := len(entries) - 1; i >= start; i-- {
 		for _, msg := range entries[i].Messages {
-			recent += piMessageTokens(msg)
+			recent += chat.EstimateMessageTokens(msg, false)
 		}
 		if recent >= budget {
 			cut = candidates[len(candidates)-1]
@@ -238,7 +210,7 @@ func (p PiConversation) CompactIfNeeded(ctx context.Context, req chat.Request) (
 		return false, nil
 	}
 	branch := p.Session.ActiveBranch()
-	reserve, _ := p.Settings.compactionTokens(req.Provider, req.Model)
+	reserve, _ := p.Settings.compactionTokens(req.Provider, req.Model, p.Window)
 	projected := p.Session.Project()
 	used := PiProjectedTokens(projected, branch)
 	if p.EstimateRequest {
@@ -269,7 +241,7 @@ func (p PiConversation) Compact(ctx context.Context, source chat.Request) (bool,
 		previous = projected.Entries[0].Entry.Summary
 		start++
 	}
-	_, recent := p.Settings.compactionTokens(source.Provider, source.Model)
+	_, recent := p.Settings.compactionTokens(source.Provider, source.Model, p.Window)
 	cut, turnStart := piCompactionCut(projected.Entries, start, recent)
 	if cut <= start || cut >= len(projected.Entries) {
 		return false, nil
