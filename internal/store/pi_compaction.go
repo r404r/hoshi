@@ -73,17 +73,21 @@ func piStartsTurn(role string) bool {
 
 // piCompactionCut follows the projected cut points in Pi. Only entries
 // that can stand at the start of a retained range are candidates.
-func piCompactionCut(entries []pisession.ProjectedEntry, start, budget int) (cut, turnStart int) {
+func piCompactionCut(entries []pisession.ProjectedEntry, start, budget int, force bool) (cut, turnStart int) {
 	var candidates []int
+	lastTurn := -1
 	for i := start; i < len(entries); i++ {
 		if entries[i].Entry.Type == pisession.TypeCompaction {
 			continue
 		}
 		for _, msg := range entries[i].Messages {
-			if piStartsTurn(msg.Role) || msg.Role == pimsg.RoleAssistant {
-				candidates = append(candidates, i)
-				break
+			if piStartsTurn(msg.Role) {
+				lastTurn = i
+			} else if msg.Role != pimsg.RoleAssistant || msg.StopReason == pimsg.StopError || msg.StopReason == pimsg.StopAborted {
+				continue
 			}
+			candidates = append(candidates, i)
+			break
 		}
 	}
 	if len(candidates) == 0 {
@@ -104,6 +108,14 @@ func piCompactionCut(entries []pisession.ProjectedEntry, start, budget int) (cut
 				}
 			}
 			break
+		}
+	}
+	// If the normal retention target keeps everything, preserve the latest
+	// turn. A single long tool loop can instead split at an assistant boundary.
+	if force && cut == candidates[0] && len(candidates) > 1 {
+		cut = lastTurn
+		if cut <= candidates[0] {
+			cut = candidates[len(candidates)/2]
 		}
 	}
 	for cut > start && entries[cut-1].Entry.Type != pisession.TypeCompaction && len(entries[cut-1].Messages) == 0 {
@@ -226,6 +238,15 @@ func (p PiConversation) CompactIfNeeded(ctx context.Context, req chat.Request) (
 
 // Compact summarizes older entries and appends a Pi compaction boundary.
 func (p PiConversation) Compact(ctx context.Context, source chat.Request) (bool, error) {
+	return p.compact(ctx, source, false)
+}
+
+// ForceCompact relaxes the recent-history target for one attempt only.
+func (p PiConversation) ForceCompact(ctx context.Context, source chat.Request) (bool, error) {
+	return p.compact(ctx, source, true)
+}
+
+func (p PiConversation) compact(ctx context.Context, source chat.Request, force bool) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
@@ -242,7 +263,7 @@ func (p PiConversation) Compact(ctx context.Context, source chat.Request) (bool,
 		start++
 	}
 	_, recent := p.Settings.compactionTokens(source.Provider, source.Model, p.Window)
-	cut, turnStart := piCompactionCut(projected.Entries, start, recent)
+	cut, turnStart := piCompactionCut(projected.Entries, start, recent, force)
 	if cut <= start || cut >= len(projected.Entries) {
 		return false, nil
 	}

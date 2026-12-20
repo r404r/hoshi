@@ -20,11 +20,15 @@ func (a *app) compactPiIfNeeded(ctx context.Context, p store.PiConversation, req
 	return err
 }
 
-func (a *app) compactPiContext(ctx context.Context) (bool, error) {
+func (a *app) compactPiContext(ctx context.Context, force bool) (bool, error) {
 	if err := a.preparePiSession(); err != nil {
 		return false, err
 	}
 	provider := piProviderForSettings(a.cfg)
 	req := chat.Request{Model: a.session.Model, Provider: provider, API: piProviderAPI(provider), Thinking: a.cfg.Thinking}
-	return a.piConversation().Compact(ctx, req)
+	conversation := a.piConversation()
+	if force {
+		return conversation.ForceCompact(ctx, req)
+	}
+	return conversation.Compact(ctx, req)
 }

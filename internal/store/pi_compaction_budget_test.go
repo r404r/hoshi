@@ -101,3 +101,16 @@ func TestProjectedTokensMatchPendingMessageEstimate(t *testing.T) {
 		t.Fatalf("projected %d, request %d", got, want)
 	}
 }
+
+func TestForcedCutInSingleToolTurn(t *testing.T) {
+	var entries []pisession.ProjectedEntry
+	for _, role := range []string{pimsg.RoleUser, pimsg.RoleAssistant, pimsg.RoleToolResult, pimsg.RoleAssistant, pimsg.RoleToolResult} {
+		entries = append(entries, pisession.ProjectedEntry{Messages: []pimsg.Message{{Role: role}}})
+	}
+	if cut, turn := piCompactionCut(entries, 0, 20000, true); turn != 0 || (cut != 1 && cut != 3) {
+		t.Fatalf("cut=%d turn=%d", cut, turn)
+	}
+	if cut, _ := piCompactionCut(entries[:1], 0, 20000, true); cut != 0 {
+		t.Fatal("lone user prompt must be preserved")
+	}
+}
