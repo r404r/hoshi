@@ -479,3 +479,12 @@ func TestSnapshotExcludesHoshiTabstate(t *testing.T) {
 		t.Fatalf("fork snapshot leaked .hoshi/tabstate: %v", err)
 	}
 }
+
+func TestGitEnvironmentOmitsTabSettings(t *testing.T) {
+	t.Setenv("HOSHI_TAB_TOKEN", "fixture")
+	cmd := gitCommand(t.Context(), t.TempDir(), []string{"GIT_AUTHOR_NAME=fixture"}, "status")
+	env := strings.Join(cmd.Env, "\n")
+	if strings.Contains(env, "HOSHI_TAB_TOKEN=") || !strings.Contains(env, "GIT_AUTHOR_NAME=fixture") || !strings.Contains(env, "GIT_OPTIONAL_LOCKS=0") {
+		t.Error("wrong git child environment")
+	}
+}

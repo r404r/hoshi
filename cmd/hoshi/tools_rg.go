@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/iamcheyan/hoshi/internal/subprocess"
 )
 
 var ripgrepPath = sync.OnceValue(func() string {
@@ -74,6 +76,7 @@ func findWithFD(ctx context.Context, root, dir, pattern string, limit, maxBytes 
 		}
 	}
 	cmd := exec.CommandContext(ctx, fd, append(args, "--", pattern, dir)...)
+	subprocess.Isolate(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil || cmd.Start() != nil {
 		return "", false
@@ -181,6 +184,7 @@ func grepWithRipgrep(ctx context.Context, absTarget string, isDir bool, args gre
 
 	cmd := exec.CommandContext(ctx, rg, rgArgs...)
 	cmd.Dir = cmdDir
+	subprocess.Isolate(cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()

@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/iamcheyan/hoshi/internal/subprocess"
 )
 
 //go:embed npu_worker.py
@@ -100,6 +102,7 @@ func (b *NPU) generate(ctx context.Context, messages []map[string]string, req Re
 		return fail(err)
 	}
 	command := exec.CommandContext(ctx, b.python, "-I", "-u", "-c", npuWorker, b.modelDir)
+	subprocess.Isolate(command)
 	command.Stdin = bytes.NewReader(payload)
 	stdout, err := command.StdoutPipe()
 	if err != nil {

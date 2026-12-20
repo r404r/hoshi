@@ -12,8 +12,9 @@ import (
 
 func TestPasteReadsLinuxClipboardPNG(t *testing.T) {
 	bin := t.TempDir()
+	t.Setenv("HOSHI_TAB_TOKEN", "fixture")
 	imagePath := writeImage(t, "clipboard.png", pngBytes(t, image.NewRGBA(image.Rect(0, 0, 40, 20))))
-	if err := os.WriteFile(filepath.Join(bin, "wl-paste"), []byte("#!/bin/sh\nexec /bin/cat \"$TEST_CLIPBOARD_IMAGE\"\n"), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "wl-paste"), []byte("#!/bin/sh\ntest -z \"${HOSHI_TAB_TOKEN+x}\" || exit 1\nexec /bin/cat \"$TEST_CLIPBOARD_IMAGE\"\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)

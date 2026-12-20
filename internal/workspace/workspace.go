@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/iamcheyan/hoshi/internal/subprocess"
 )
 
 const maxDiffBytes = 1 << 20
@@ -282,6 +284,7 @@ func gitCommand(ctx context.Context, dir string, extra []string, args ...string)
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
 	cmd.Env = append(cleanGitEnvironment(os.Environ()), "GIT_OPTIONAL_LOCKS=0")
 	cmd.Env = append(cmd.Env, extra...)
+	subprocess.Isolate(cmd)
 	return cmd
 }
 

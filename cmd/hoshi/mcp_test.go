@@ -283,3 +283,15 @@ func TestMCPCLIManagement(t *testing.T) {
 		t.Fatalf("%s %v", data, err)
 	}
 }
+
+func TestMCPEnvironmentOmitsTabControl(t *testing.T) {
+	t.Setenv("HOSHI_TAB_TOKEN", "private")
+	t.Setenv("MCP_EXAMPLE", "hello")
+	env := mcpEnvironment([]string{"HOSHI_TAB_ENDPOINT=private", "PATH=/bin", "NORMAL=keep"}, map[string]string{
+		"HOSHI_TAB_TOKEN": "override", "COPY": "${HOSHI_TAB_TOKEN}", "PUBLIC": "$MCP_EXAMPLE",
+	})
+	joined := strings.Join(env, "|")
+	if strings.Contains(joined, "HOSHI_TAB_") || strings.Contains(joined, "private") || !strings.Contains(joined, "PUBLIC=hello") || !strings.Contains(joined, "NORMAL=keep") || len(env) != 4 {
+		t.Error("MCP retained tab settings or lost normal variables")
+	}
+}

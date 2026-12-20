@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/iamcheyan/hoshi/internal/subprocess"
 )
 
 // LocalVoice uses whisper.cpp and Piper binaries with models stored under the
@@ -96,10 +98,13 @@ func (v *LocalVoice) Transcribe(ctx context.Context, audio []byte, _ string) (st
 	}
 	wav := input.Name() + ".wav"
 	defer os.Remove(wav)
-	if out, err := exec.CommandContext(ctx, v.FFmpegBin, "-nostdin", "-v", "error", "-y", "-i", input.Name(), "-ar", "16000", "-ac", "1", wav).CombinedOutput(); err != nil {
+	ffmpeg := exec.CommandContext(ctx, v.FFmpegBin, "-nostdin", "-v", "error", "-y", "-i", input.Name(), "-ar", "16000", "-ac", "1", wav)
+	subprocess.Isolate(ffmpeg)
+	if out, err := ffmpeg.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("convert recorded audio: %s", strings.TrimSpace(string(out)))
 	}
 	cmd := exec.CommandContext(ctx, v.WhisperBin, "-m", v.WhisperModel, "-f", wav, "-l", "auto", "-nt", "-np", "-t", "4")
+	subprocess.Isolate(cmd)
 	var diagnostics bytes.Buffer
 	cmd.Stderr = &diagnostics
 	out, err := cmd.Output()
@@ -127,6 +132,7 @@ func (v *LocalVoice) Speak(ctx context.Context, text string) ([]byte, string, er
 	f.Close()
 	defer os.Remove(path)
 	cmd := exec.CommandContext(ctx, v.PiperBin, "-m", v.PiperModel, "-c", v.PiperConfig, "-f", path)
+	subprocess.Isolate(cmd)
 	cmd.Stdin = strings.NewReader(text)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return nil, "", fmt.Errorf("piper: %s", strings.TrimSpace(string(out)))

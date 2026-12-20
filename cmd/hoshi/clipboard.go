@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf16"
+
+	"github.com/iamcheyan/hoshi/internal/subprocess"
 )
 
 func copyText(text string) error {
@@ -25,6 +27,7 @@ func copyText(text string) error {
 	for _, candidate := range candidates {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		cmd := exec.CommandContext(ctx, candidate[0], candidate[1:]...)
+		subprocess.Isolate(cmd)
 		cmd.Stdin = strings.NewReader(text)
 		if runtime.GOOS == "windows" {
 			// clip.exe accepts UTF-16LE on redirected stdin.

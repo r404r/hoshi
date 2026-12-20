@@ -22,6 +22,7 @@ import (
 
 	"github.com/iamcheyan/hoshi/internal/chat"
 	pisession "github.com/iamcheyan/hoshi/internal/session"
+	"github.com/iamcheyan/hoshi/internal/subprocess"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -246,7 +247,7 @@ func mcpConfigFingerprint(userPath, cwd string) string {
 	}
 	writePart("cwd", []byte(cwd))
 	writePart("trust", []byte(os.Getenv("HOSHI_TRUST_PROJECT_MCP")))
-	env := slices.Clone(os.Environ())
+	env := subprocess.Environment(os.Environ())
 	slices.Sort(env)
 	for _, entry := range env {
 		writePart("env", []byte(entry))
@@ -466,7 +467,7 @@ func loadMCPSingle(ctx context.Context, cfg mcpConfig, cwd string, report func(e
 					cmd.Dir = filepath.Join(cwd, cmd.Dir)
 				}
 			}
-			cmd.Env = mcpEnvironment(os.Environ(), c.Env)
+			cmd.Env = mcpEnvironment(cmd.Environ(), c.Env)
 			transport = mcpProcessTransport{cmd: cmd}
 		} else {
 			u, e := url.Parse(c.URL)
@@ -476,7 +477,7 @@ func loadMCPSingle(ctx context.Context, cfg mcpConfig, cwd string, report func(e
 			}
 			headers := http.Header{}
 			for k, v := range c.Headers {
-				headers.Set(k, os.ExpandEnv(v))
+				headers.Set(k, subprocess.ExpandEnv(v))
 			}
 			if headers.Get("Authorization") != "" {
 				if oauthPath, err := mcpOAuthPath(c.URL); err == nil {
@@ -596,9 +597,9 @@ func mcpEnvironment(base []string, overrides map[string]string) []string {
 		}
 	}
 	for key, value := range overrides {
-		result = append(result, key+"="+os.ExpandEnv(value))
+		result = append(result, key+"="+subprocess.ExpandEnv(value))
 	}
-	return result
+	return subprocess.Environment(result)
 }
 
 type mcpProcessTransport struct{ cmd *exec.Cmd }
