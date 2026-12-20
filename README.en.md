@@ -114,7 +114,33 @@ Attach the `.log` files from that run to your report. The frontend, newly starte
 | `/tokens` · `/changes` | Token usage · file changes this turn |
 | `/index` | Workspace search (XERJ) |
 | `/export` · `/update` · `/lang` | Export · update · language |
-| `/theme` | Choose `default`, `blue`, or `kanagawa`. Unknown names use `default`. |
+| `:theme` · `Space u t` | Choose a built-in, custom JSON or installed Neovim theme |
+
+## Color themes
+
+In NORMAL mode, press `Space u t`, type to filter and press `Enter` to apply a theme. Hoshi remembers your choice when history is enabled. Use `hoshi --theme kanagawa` to override it for one run.
+
+### Use an installed Neovim theme
+
+Run `hoshi theme list --source nvim` to see the colorschemes Hoshi found. If you see `nvim:retro-82`, enter `:theme nvim:retro-82` in NORMAL mode. Hoshi keeps its own selection. Changing themes in Neovim leaves Hoshi unchanged by default.
+
+**Only choose plugins you trust.** On first import and after plugin updates, Hoshi runs the colorscheme in headless Neovim, skips your `init.lua` and caches the palette. To include your personal tweaks, [export a snapshot from Neovim](docs/theme.md#import-a-neovim-colorscheme).
+
+### Create a JSON theme
+
+Save the following as `~/.config/hoshi/themes/ocean.json` and enter `:theme ocean`. This example inherits `kanagawa` and sets the text and background colors using Neovim’s `Normal` highlight group.
+
+```json
+{
+  "name": "ocean",
+  "extends": "kanagawa",
+  "highlights": {
+    "Normal": {"fg": "#DADCEA", "bg": "#00172E"}
+  }
+}
+```
+
+JSON themes work without Neovim. Hoshi automatically reloads changes to the active JSON theme or its parent. See the [theme guide](docs/theme.md) for more examples.
 
 ## Providers
 
@@ -131,6 +157,8 @@ See **[Configuration Docs](docs/configuration.md)** for details.
 
 | Path | Format | Purpose |
 |------|--------|---------|
+| `~/.config/hoshi/settings.json` | JSON | User settings, including `hoshi.ui.theme` |
+| `~/.config/hoshi/themes/*.json` | JSON | Custom color themes |
 | `~/.config/hoshi/config.toml` | TOML | User config |
 | `~/.pi/agent/settings.json` | JSON | Pi-compatible config |
 | `.pi/settings.json` | JSON | Project config |

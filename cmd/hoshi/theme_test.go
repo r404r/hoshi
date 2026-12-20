@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -69,5 +71,42 @@ func TestThemeCommandFallsBackToDefault(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "Color theme: default") {
 		t.Fatalf("unexpected command output: %q", out.String())
+	}
+}
+
+func TestExternalThemeStartupAndPreference(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
+	t.Setenv("PI_CODING_AGENT_DIR", filepath.Join(dir, "pi"))
+	root := filepath.Join(dir, "hoshi")
+	if err := os.MkdirAll(filepath.Join(root, "themes"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for path, data := range map[string]string{
+		"themes/sample.json": `{"name":"sample","highlights":{"Normal":{"fg":"#112233"}}}`,
+		"settings.json":      `{"hoshi":{"ui":{"theme":"sample"}}}`,
+	} {
+		if err := os.WriteFile(filepath.Join(root, path), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := theme.Current()
+	t.Cleanup(func() { theme.SetTheme(old); theme.LoadDir(t.TempDir()) })
+	var out strings.Builder
+	run([]string{"--help"}, os.Stdin, &out, &out)
+	if !strings.Contains(out.String(), "sample") {
+		t.Fatal("external theme missing in help")
+	}
+	cfg, err := store.Load(store.Options{})
+	if err != nil || cfg.Theme != "sample" {
+		t.Fatal(cfg.Theme, err)
+	}
+	a := app{cfg: cfg, prefs: store.Store{Root: t.TempDir(), Enabled: true}, out: &out, lang: "en"}
+	a.command("/theme sample")
+	prefs, err := a.prefs.RuntimePreferences()
+	if err != nil || prefs.Theme != "sample" || theme.Current().Foreground != "38;2;17;34;51" {
+		t.Fatal(prefs.Theme, err, theme.Current().Name)
 	}
 }

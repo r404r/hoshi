@@ -55,6 +55,7 @@ func TestComposerRepaintsUnchangedRowsWhenHeightChanges(t *testing.T) {
 }
 
 func TestBackgroundWriterKeepsFillAfterResets(t *testing.T) {
+	t.Setenv("NO_COLOR", "")
 	theme.SetTheme(theme.Blue())
 	t.Cleanup(func() { theme.Set("default") })
 	var buf bytes.Buffer
@@ -158,6 +159,7 @@ func TestBodyBufferKeepsRecentRows(t *testing.T) {
 }
 
 func TestBackgroundWriterTracksThemeSwitchAndLength(t *testing.T) {
+	t.Setenv("NO_COLOR", "")
 	theme.Set("default")
 	t.Cleanup(func() { theme.Set("default") })
 	var out bytes.Buffer
@@ -382,4 +384,22 @@ func scrollbarRows(rows []string) []int {
 		}
 	}
 	return result
+}
+
+func TestDocumentForegroundWithoutBackground(t *testing.T) {
+	if got := documentSGR("38;2;1;2;3", ""); got != "\x1b[38;2;1;2;3m" {
+		t.Fatalf("transparent background lost foreground: %q", got)
+	}
+	if got := documentSGR("", ""); got != "" {
+		t.Fatalf("unexpected escape: %q", got)
+	}
+}
+
+func TestExternalDocumentRespectsNoColor(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	pal := theme.Blue()
+	pal.Name = "external"
+	if fg, bg := documentColors(pal, true); fg != "" || bg != "" {
+		t.Fatal(fg, bg)
+	}
 }

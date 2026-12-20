@@ -144,8 +144,7 @@ func readPreferences(dir *os.File) (RuntimePreferences, error) {
 		return RuntimePreferences{}, errors.New("invalid data")
 	}
 	if prefs.Theme != "" {
-		palette, _ := theme.Lookup(prefs.Theme)
-		prefs.Theme = palette.Name
+		prefs.Theme, _ = theme.Canonical(prefs.Theme)
 	}
 	if err := validatePreferences(prefs); err != nil {
 		return RuntimePreferences{}, err
@@ -200,7 +199,7 @@ func validatePreferences(p RuntimePreferences) error {
 		return errors.New("invalid style mode")
 	}
 	if p.Theme != "" {
-		if _, ok := theme.Lookup(p.Theme); !ok {
+		if _, ok := theme.Canonical(p.Theme); !ok {
 			return errors.New("invalid theme")
 		}
 	}

@@ -747,6 +747,10 @@ redraw:
 				if ready {
 					break
 				}
+				if stop == nil && !e.LiveTranscript && e.OnThemeTick != nil && e.OnThemeTick() {
+					previous = nil
+					continue redraw
+				}
 				if (stop != nil || e.LiveTranscript) && time.Since(lastTranscriptRefresh) >= 120*time.Millisecond {
 					lastTranscriptRefresh = time.Now()
 					// The busy composer owns the spinner; the NORMAL reader must

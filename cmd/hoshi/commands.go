@@ -77,7 +77,7 @@ func (a *app) commandCatalog(tabs, xerj, skills bool) []slashCommand {
 		{"/rename", a.tr("重命名会话", "Rename a session", "会話の名前を変更"), nil},
 		{"/delete", a.tr("删除会话", "Delete a session", "会話を削除"), nil},
 		{"/lang", a.tr("切换语言", "Change language", "言語を変更") + " [" + a.lang + "]", []string{"zh", "en", "ja"}},
-		{"/theme", a.tr("切换配色主题", "Change color theme", "カラーテーマを変更") + " [" + a.cfg.Theme + "]", theme.Names()},
+		{"/theme", a.tr("切换配色主题", "Change color theme", "カラーテーマを変更") + " [" + a.cfg.Theme + "]", theme.Available()},
 		{"/reload", a.tr("重新扫描 Skills 并显示诊断", "Rescan skills and show diagnostics", "スキルを再読み込みして診断を表示"), nil},
 		{"/help", a.tr("查看命令与快捷键", "Show commands and shortcuts", "コマンドと操作を表示"), nil},
 		{"/quit", a.tr("退出 Hoshi", "Quit Hoshi", "Hoshi を終了"), nil},

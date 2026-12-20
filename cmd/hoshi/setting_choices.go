@@ -152,7 +152,7 @@ func (a *app) settingOptions(command string) (title string, labels, values []str
 	case "/theme":
 		current := theme.Current().Name
 		title = a.tr("配色主题", "Color theme", "カラーテーマ") + " · " + current
-		values = theme.Names()
+		values = theme.Available()
 		labels = make([]string, len(values))
 		for i, name := range values {
 			labels[i] = fmt.Sprintf("%s · %s", name, a.themeLabel(name))

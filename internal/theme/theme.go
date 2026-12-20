@@ -217,10 +217,13 @@ func Kanagawa() Theme {
 	}
 }
 
-var catalog = map[string]func() Theme{"default": Default, "blue": Blue, "kanagawa": Kanagawa}
+var builtins = map[string]Theme{"default": Default(), "blue": Blue(), "kanagawa": Kanagawa()}
+var catalog = builtins
 
 // Names lists available themes in stable order, default first.
 func Names() []string {
+	mu.RLock()
+	defer mu.RUnlock()
 	names := make([]string, 0, len(catalog))
 	for name := range catalog {
 		if name != "default" {
@@ -233,11 +236,13 @@ func Names() []string {
 
 // Lookup resolves a theme name case-insensitively.
 func Lookup(name string) (Theme, bool) {
-	factory, ok := catalog[strings.ToLower(strings.TrimSpace(name))]
+	mu.RLock()
+	defer mu.RUnlock()
+	palette, ok := catalog[strings.ToLower(strings.TrimSpace(name))]
 	if !ok {
 		return Default(), false
 	}
-	return factory(), true
+	return palette, true
 }
 
 var (

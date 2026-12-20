@@ -157,7 +157,34 @@ hoshi --name "读书笔记" @notes.md "概括第三章"
 | `:compact` | 压缩上下文摘要 |
 | `:tokens` · `:changes` | Token 用量 · 本轮文件变更 |
 | `:index` | 工作区检索（XERJ） |
-| `:export` · `:update` · `:lang` · `:theme` | 导出 · 更新 · 语言 · 主题 |
+| `:export` · `:update` · `:lang` | 导出 · 更新 · 语言 |
+| `:theme` · `Space u t` | 选择内置、自定义 JSON 或本机 Neovim 主题 |
+
+## 配色主题
+
+在 NORMAL 模式按 `Space u t`，输入主题名筛选，按 `Enter` 应用。开启历史记录时，Hoshi 会记住你的选择。用 `hoshi --theme kanagawa` 可以只为本次启动指定主题。
+
+### 使用本机 Neovim 主题
+
+运行 `hoshi theme list --source nvim` 查看已发现的配色。如果列表中有 `nvim:retro-82`，可在 NORMAL 模式输入 `:theme nvim:retro-82`。Hoshi 独立保存选择，默认不跟随 Neovim 切换主题。
+
+**只选择你信任的插件。** 首次导入或插件更新后，Hoshi 会在无界面 Neovim 中执行配色脚本并缓存结果，跳过你的 `init.lua`。若要保留个人配色调整，请参考[从 Neovim 导出快照](docs/theme.md#import-a-neovim-colorscheme)。
+
+### 自定义 JSON 主题
+
+将以下内容保存到 `~/.config/hoshi/themes/ocean.json`，然后输入 `:theme ocean`。这个示例继承 `kanagawa`，用 Neovim 的 `Normal` 高亮组设置正文颜色和背景。
+
+```json
+{
+  "name": "ocean",
+  "extends": "kanagawa",
+  "highlights": {
+    "Normal": {"fg": "#DADCEA", "bg": "#00172E"}
+  }
+}
+```
+
+使用 JSON 主题无需安装 Neovim。编辑当前主题或其父主题的 JSON 文件后，Hoshi 会自动重新加载。更多示例见[主题指南](docs/theme.md)。
 
 ## 供应商
 
@@ -174,6 +201,8 @@ hoshi --name "读书笔记" @notes.md "概括第三章"
 
 | 路径 | 格式 | 用途 |
 |------|------|------|
+| `~/.config/hoshi/settings.json` | JSON | 用户设置，含 `hoshi.ui.theme` |
+| `~/.config/hoshi/themes/*.json` | JSON | 自定义配色主题 |
 | `~/.config/hoshi/config.toml` | TOML | 用户配置 |
 | `~/.pi/agent/settings.json` | JSON | Pi 兼容配置 |
 | `.pi/settings.json` | JSON | 项目配置 |

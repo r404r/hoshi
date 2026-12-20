@@ -105,7 +105,34 @@ hoshi --name "読書ノート" @notes.md "第3章を要約して"
 | `/compact` | コンテキスト要約圧縮 |
 | `/tokens` · `/changes` | トークン使用量 · 今ターンファイル変更 |
 | `/index` | ワークスペース検索（XERJ） |
-| `/export` · `/update` · `/lang` · `/theme` | エクスポート · アップデート · 言語 · テーマ |
+| `/export` · `/update` · `/lang` | エクスポート · アップデート · 言語 |
+| `:theme` · `Space u t` | 組み込みテーマ、カスタム JSON テーマ、インストール済みの Neovim テーマを選択 |
+
+## カラーテーマ
+
+NORMAL モードで `Space u t` を押し、テーマ名を入力して候補を絞り込み、`Enter` で適用します。履歴が有効な場合、Hoshi は選択したテーマを記憶します。今回の起動だけテーマを変更するには `hoshi --theme kanagawa` を使います。
+
+### インストール済みの Neovim テーマを使う
+
+`hoshi theme list --source nvim` で検出された配色を確認します。たとえば `nvim:retro-82` があれば、NORMAL モードで `:theme nvim:retro-82` と入力します。Hoshi はテーマを個別に管理するため、既定では Neovim 側で配色を変えても Hoshi の配色は変わりません。
+
+**信頼できるプラグインだけを選んでください。** 初回の取り込み時やプラグインの更新後は、Hoshi がヘッドレスの Neovim で `init.lua` を読み込まずに配色スクリプトを実行し、結果をキャッシュします。個人設定も反映するには、[Neovim からスナップショットをエクスポート](docs/theme.md#import-a-neovim-colorscheme)してください。
+
+### JSON テーマを作る
+
+以下を `~/.config/hoshi/themes/ocean.json` に保存し、`:theme ocean` と入力します。この例では `kanagawa` を継承し、Neovim の `Normal` ハイライトグループで本文の文字色と背景色を指定します。
+
+```json
+{
+  "name": "ocean",
+  "extends": "kanagawa",
+  "highlights": {
+    "Normal": {"fg": "#DADCEA", "bg": "#00172E"}
+  }
+}
+```
+
+JSON テーマの利用に Neovim は不要です。使用中のテーマや親テーマの JSON ファイルを編集すると、Hoshi が自動で再読み込みします。詳しくは[テーマガイド](docs/theme.md)をご覧ください。
 
 ## プロバイダー
 
@@ -122,6 +149,8 @@ hoshi --name "読書ノート" @notes.md "第3章を要約して"
 
 | パス | フォーマット | 用途 |
 |------|-------------|------|
+| `~/.config/hoshi/settings.json` | JSON | `hoshi.ui.theme` などのユーザー設定 |
+| `~/.config/hoshi/themes/*.json` | JSON | カスタムテーマ |
 | `~/.config/hoshi/config.toml` | TOML | ユーザー設定 |
 | `~/.pi/agent/settings.json` | JSON | Pi 互換設定 |
 | `.pi/settings.json` | JSON | プロジェクト設定 |

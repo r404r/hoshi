@@ -22,6 +22,7 @@ import (
 
 	"github.com/iamcheyan/hoshi/internal/chat"
 	"github.com/iamcheyan/hoshi/internal/images"
+	pisession "github.com/iamcheyan/hoshi/internal/session"
 	"github.com/iamcheyan/hoshi/internal/startupdiag"
 	"github.com/iamcheyan/hoshi/internal/store"
 	"github.com/iamcheyan/hoshi/internal/terminal"
@@ -64,6 +65,16 @@ func run(args []string, in *os.File, out, stderr io.Writer) (exitCode int) {
 		}
 		return 0
 	}
+	var themeFiles theme.Watcher
+	if dir := pisession.HoshiConfigDir(); dir != "" {
+		themeFiles.Dir = filepath.Join(dir, "themes")
+		if err := theme.LoadDir(themeFiles.Dir); err != nil {
+			fmt.Fprintln(stderr, "Themes:", clean(err.Error()))
+		}
+	}
+	if len(args) > 0 && args[0] == "theme" {
+		return runTheme(args[1:], out, stderr)
+	}
 	manageModels := len(args) > 0 && args[0] == "model"
 	if manageModels {
 		args = args[1:]
@@ -85,7 +96,7 @@ func run(args []string, in *os.File, out, stderr io.Writer) (exitCode int) {
 	flags.StringVar(&opt.Model, "model", "", "model ID or alias")
 	flags.StringVar(&opt.Thinking, "thinking", "", "model thinking: auto, on, or off")
 	flags.StringVar(&opt.Style, "style", "", "response style: brief, normal, detailed, or chat-only")
-	flags.StringVar(&opt.Theme, "theme", "", "color theme: "+strings.Join(theme.Names(), ", ")+" (unknown names use default)")
+	flags.StringVar(&opt.Theme, "theme", "", "color theme: "+strings.Join(theme.Names(), ", ")+" or nvim:<scheme>")
 	flags.BoolVar(&debugStartup, "debug-startup", false, "write private startup logs to diagnostics/ in the Hoshi state directory and show the path on exit (see README)")
 	flags.BoolVar(&noTabs, "no-tabs", false, "use the single-session interface without workspace tabs")
 	flags.BoolVar(&noFullscreen, "no-fullscreen", false, "keep the inline transcript instead of the full-screen interface")
@@ -110,7 +121,7 @@ func run(args []string, in *os.File, out, stderr io.Writer) (exitCode int) {
 	flags.BoolVar(&showVersion, "version", false, "print version and exit")
 	flags.BoolVar(&showVersion, "v", false, "print version and exit (shorthand)")
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: hoshi [options] [--] [@files...] [messages...] | hoshi model [options] | hoshi auth codex|xai login|status|logout | hoshi update")
+		fmt.Fprintln(stderr, "Usage: hoshi [options] [--] [@files...] [messages...] | hoshi theme list|refresh|clear-cache | hoshi model [options] | hoshi auth codex|xai login|status|logout | hoshi update")
 		flags.PrintDefaults()
 	}
 	positionals, err := parseStartupFlags(flags, args)
@@ -177,6 +188,13 @@ func run(args []string, in *os.File, out, stderr io.Writer) (exitCode int) {
 			return 2
 		}
 		opt.Provider, opt.Model = "bedrock", strings.TrimSpace(id)
+	}
+	theme.DiscoverNeovim()
+	if strings.HasPrefix(strings.TrimSpace(opt.Theme), theme.NeovimPrefix) {
+		if _, ok := theme.Canonical(opt.Theme); !ok {
+			fmt.Fprintf(stderr, "Neovim theme %q is not installed\n", opt.Theme)
+			return 2
+		}
 	}
 	phase = time.Now()
 	cfg, err := store.Load(opt)
@@ -366,9 +384,16 @@ func run(args []string, in *os.File, out, stderr io.Writer) (exitCode int) {
 			}
 		}
 	}
-	if !theme.Set(cfg.Theme) {
-		theme.Set("default")
+	palette, themeErr := theme.Resolve(cfg.Theme)
+	if themeErr != nil {
+		fmt.Fprintln(stderr, clean(themeErr.Error()))
+		if opt.Theme != "" {
+			return 1
+		}
+		palette = theme.Default()
+		cfg.Theme = palette.Name
 	}
+	theme.SetTheme(palette)
 	if backend == nil {
 		backend = webServiceBackend(cfg)
 	}
@@ -439,7 +464,7 @@ func run(args []string, in *os.File, out, stderr io.Writer) (exitCode int) {
 		if startup.sessionDir == "" && h.PiDir != hoshiSessionDirForTab(cwd) {
 			hostArgs = append(hostArgs, "--session-dir", h.PiDir)
 		}
-		if hostErr := runWindowTabs(a, hostArgs, in, outputFile, diag); hostErr != nil {
+		if hostErr := runWindowTabs(a, hostArgs, in, outputFile, diag, &themeFiles); hostErr != nil {
 			fmt.Fprintln(stderr, clean(hostErr.Error()))
 			return 1
 		}
@@ -731,7 +756,17 @@ func run(args []string, in *os.File, out, stderr io.Writer) (exitCode int) {
 	defer stopTheme()
 	themeReceiver := startTabThemeReceiver(themeCtx)
 	a.editor.LiveTranscript = themeReceiver != nil
-	a.editor.OnThemeTick = func() bool { return themeReceiver.apply(a) }
+	a.editor.OnThemeTick = func() bool {
+		changed := themeFiles.Poll(time.Now())
+		if themeReceiver.apply(a) {
+			return true
+		}
+		if changed {
+			a.cfg.Theme = theme.Current().Name
+			a.repaintFrame()
+		}
+		return changed
+	}
 	a.editor.OnIdle = a.pollBackground
 	a.editor.ContextDetails = a.contextDetails
 	a.editor.ModelDetails = a.modelDetails
@@ -3323,18 +3358,16 @@ func (a *app) command(msg string) bool {
 		}
 		a.showThinking()
 	case "/theme":
-		names := theme.Names()
+		names := theme.Available()
 		choice := ""
 		if len(args) == 0 {
 			if a.editor == nil || !a.interactive {
 				a.line(a.tr("可选主题：", "Themes: ", "テーマ：") + strings.Join(names, ", "))
 				break
 			}
-			labels := make([]string, len(names))
-			for i, name := range names {
-				labels[i] = fmt.Sprintf("%s · %s", name, a.themeLabel(name))
-			}
-			idx, err := a.editor.SelectSetting(a.tr("配色主题", "Color theme", "カラーテーマ")+" · "+theme.Current().Name, labels, slices.Index(names, theme.Current().Name))
+			title, labels, values, initial := a.settingOptions("/theme")
+			names = values
+			idx, err := a.editor.SelectSetting(title, labels, initial)
 			if err != nil || idx < 0 || idx >= len(names) {
 				break
 			}
@@ -3345,7 +3378,11 @@ func (a *app) command(msg string) bool {
 			a.line("Usage: /theme [" + strings.Join(names, "|") + "]")
 			break
 		}
-		palette, _ := theme.Lookup(choice)
+		palette, err := theme.Resolve(choice)
+		if err != nil {
+			a.problem(err)
+			break
+		}
 		if !tabEnabled() {
 			if err := a.prefs.UpdateRuntimePreferences(func(p *store.RuntimePreferences) error {
 				p.Theme = palette.Name

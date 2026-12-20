@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Optional Omarchy theme-set hook. Load the user's Neovim configuration
+# from home, independent of the caller's working directory and theme slug.
+set -eu
+cd "$HOME"
+export HOSHI_EXPORTER="${XDG_CONFIG_HOME:-$HOME/.config}/hoshi/export-nvim-theme.lua"
+exec timeout 20s nvim --headless -i NONE -n \
+  -c 'lua local ok, err = pcall(function() dofile(vim.env.HOSHI_EXPORTER).export() end); if not ok then print(err); vim.cmd("cquit 1") end' \
+  -c 'qa!'

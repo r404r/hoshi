@@ -72,7 +72,25 @@ func piSettingsLayers(cwd string, userPaths ...string) (map[string]json.RawMessa
 		}
 	}
 	project, err := readPiSettingsFile(filepath.Join(cwd, ".pi", "settings.json"))
+	// A repository may select data-only themes, but cannot request execution
+	// of an installed Neovim plugin. Keep the corresponding user setting.
+	for key, raw := range project {
+		if strings.EqualFold(key, "theme") && requestsNeovim(raw) {
+			delete(project, key)
+		}
+	}
+	var ext, ui map[string]json.RawMessage
+	if json.Unmarshal(project["hoshi"], &ext) == nil && json.Unmarshal(ext["ui"], &ui) == nil && requestsNeovim(ui["theme"]) {
+		delete(ui, "theme")
+		ext["ui"] = mustJSON(ui)
+		project["hoshi"] = mustJSON(ext)
+	}
 	return global, project, err
+}
+
+func requestsNeovim(raw json.RawMessage) bool {
+	var name string
+	return json.Unmarshal(raw, &name) == nil && strings.HasPrefix(strings.TrimSpace(name), "nvim:")
 }
 
 func parsePiSettings(global, project map[string]json.RawMessage) (piSettings, error) {

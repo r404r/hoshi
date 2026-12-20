@@ -43,6 +43,7 @@ type tabEvent struct {
 type tabController struct {
 	mu             sync.Mutex
 	themeMu        sync.Mutex
+	themeFiles     *theme.Watcher
 	themeVersion   uint64
 	themeName      string
 	workers        sync.WaitGroup
@@ -195,6 +196,7 @@ func (c *tabController) TakeClose() string {
 	return id
 }
 func (c *tabController) Tick() bool {
+	c.pollThemeFiles()
 	for {
 		select {
 		case ev := <-c.events:
@@ -796,7 +798,7 @@ func (c *tabController) diff(id string) {
 	c.mu.Unlock()
 }
 
-func runWindowTabs(a *app, args []string, in, out *os.File, diag *startupdiag.Log) error {
+func runWindowTabs(a *app, args []string, in, out *os.File, diag *startupdiag.Log, themeFiles *theme.Watcher) error {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return err
@@ -835,7 +837,7 @@ func runWindowTabs(a *app, args []string, in, out *os.File, diag *startupdiag.Lo
 		return err
 	}
 	token := hex.EncodeToString(tokenBytes)
-	c := &tabController{state: state, root: root, args: args, exe: exe, sessions: map[string]*tabs.Session{}, initializing: map[string]context.CancelFunc{}, messages: map[string]string{}, active: t.ID, width: 80, height: 23, ctx: ctx, addr: listener.Addr().String(), token: token, events: make(chan tabEvent, 128), sourceApp: a, startupLog: diag}
+	c := &tabController{themeFiles: themeFiles, state: state, root: root, args: args, exe: exe, sessions: map[string]*tabs.Session{}, initializing: map[string]context.CancelFunc{}, messages: map[string]string{}, active: t.ID, width: 80, height: 23, ctx: ctx, addr: listener.Addr().String(), token: token, events: make(chan tabEvent, 128), sourceApp: a, startupLog: diag}
 	server := &http.Server{ReadHeaderTimeout: 3 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/theme" && r.Method == "GET" && r.Header.Get("Authorization") == "Bearer "+token {
 			c.writeTabTheme(w)

@@ -78,6 +78,18 @@ func TestTabThemeAcrossProcesses(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(config, "config.toml"), []byte(fmt.Sprintf("[chat]\nprovider=\"openai\"\n[openai]\nendpoint=\"%s/v1/chat/completions\"\nmodel_id=\"fixture\"\n[ui]\nlanguage=\"en\"\nfullscreen=true\n", fixture.URL)), 0600); err != nil {
 		t.Fatal(err)
 	}
+	themeDir := filepath.Join(config, "themes")
+	if err := os.MkdirAll(themeDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeLiveTheme := func(rgb string) {
+		t.Helper()
+		data := fmt.Sprintf(`{"name":"live","highlights":{"NormalFloat":{"bg":"#%s"},"CursorLine":{"bg":"#%s"},"TabLineSel":{"bg":"#%s"}}}`, rgb, rgb, rgb)
+		if err := os.WriteFile(filepath.Join(themeDir, "live.json"), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeLiveTheme("123456")
 	socket := filepath.Join(dir, "tmux.sock")
 	run := func(args ...string) ([]byte, error) {
 		c := exec.Command(tmux, append([]string{"-S", socket}, args...)...)
@@ -225,6 +237,23 @@ func TestTabThemeAcrossProcesses(t *testing.T) {
 		_, body, _ := strings.Cut(s, "\n")
 		return strings.Contains(body, "Generating") && (strings.Contains(body, "48;2;0;35;125") || strings.Contains(body, "48;2;0;95;175"))
 	})
+	// A single file update must repaint the host and both child processes
+	// without a second /theme command, including the busy background tab.
+	keys("M-Right")
+	wait(func(s string) bool { return strings.Contains(s, "Ask a question") })
+	keys("-l", ":theme live")
+	keys("Enter")
+	wait(func(s string) bool { return strings.Contains(s, "Color theme: live") })
+	keys("Enter")
+	hasLiveColor := func(s, rgb string) bool {
+		bar, body, _ := strings.Cut(s, "\n")
+		return strings.Contains(bar, rgb) && strings.Contains(body, rgb)
+	}
+	wait(func(s string) bool { return hasLiveColor(s, "48;2;18;52;86") })
+	writeLiveTheme("223344")
+	wait(func(s string) bool { return hasLiveColor(s, "48;2;34;51;68") })
+	keys("M-Left")
+	wait(func(s string) bool { return strings.Contains(s, "Generating") && hasLiveColor(s, "48;2;34;51;68") })
 	select {
 	case body := <-started:
 		t.Fatalf("control leaked into model request: %s", body)

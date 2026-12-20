@@ -46,6 +46,7 @@ func TestRightStatusPopupAndScroll(t *testing.T) {
 }
 
 func TestContextPopupClickAndRestore(t *testing.T) {
+	t.Setenv("NO_COLOR", "")
 	theme.Set("blue")
 	t.Cleanup(func() { theme.Set("default") })
 	e, out := withKeys(t, "")
