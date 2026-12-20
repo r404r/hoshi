@@ -102,7 +102,7 @@ hoshi --name "読書ノート" @notes.md "第3章を要約して"
 | `/session` · `/history` | セッション情報 · 会話の検索と復元 |
 | `/new` · `/fork` · `/tree` | 新規セッション · ブランチ · ブランチ切替 |
 | `/tabnew` · `/tabfork [タスク]` · `/tabs` · `/tabclose` · `/tabdiff` | タブモード：新規タブ · 分岐（任意タスク指定可）· タブ一覧 · 非表示 · タブ差分表示 |
-| `/compact` | コンテキスト要約圧縮 |
+| `/compact [force]` | 会話履歴を要約。全履歴が保持される場合は [force](docs/configuration.md#context-compaction) で保持範囲を縮小 |
 | `/tokens` · `/changes` | トークン使用量 · 今ターンファイル変更 |
 | `/index` | ワークスペース検索（XERJ） |
 | `/export` · `/update` · `/lang` · `/theme` | エクスポート · アップデート · 言語 · テーマ |
