@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/iamcheyan/hoshi/internal/subprocess"
 )
 
 func killTabProcess(proc tabProcessInfo) {
@@ -20,7 +22,9 @@ func killTabProcess(proc tabProcessInfo) {
 }
 
 func tabProcessSnapshot() []tabProcessInfo {
-	output, err := exec.Command("ps", "-axo", "pid=,ppid=,lstart=").Output()
+	cmd := exec.Command("ps", "-axo", "pid=,ppid=,lstart=")
+	subprocess.Isolate(cmd)
+	output, err := cmd.Output()
 	if err != nil {
 		return nil
 	}

@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+
+	"github.com/iamcheyan/hoshi/internal/subprocess"
 )
 
 var errClipboardUnavailable = errors.New("no Linux clipboard image reader is available")
@@ -69,6 +71,7 @@ var errClipboardTooLarge = errors.New("clipboard image is too large")
 
 func runClipboardCommand(ctx context.Context, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
+	subprocess.Isolate(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, errors.New("could not read clipboard image")

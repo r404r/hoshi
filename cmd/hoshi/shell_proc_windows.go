@@ -5,6 +5,8 @@ package main
 import (
 	"os/exec"
 	"strconv"
+
+	"github.com/iamcheyan/hoshi/internal/subprocess"
 )
 
 func configureShellCommand(cmd *exec.Cmd) {
@@ -13,7 +15,9 @@ func configureShellCommand(cmd *exec.Cmd) {
 			return nil
 		}
 		// Terminate the process tree so child commands spawned by cmd /C do not leak.
-		if err := exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(cmd.Process.Pid)).Run(); err == nil {
+		kill := exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(cmd.Process.Pid))
+		subprocess.Isolate(kill)
+		if err := kill.Run(); err == nil {
 			return nil
 		}
 		return cmd.Process.Kill()

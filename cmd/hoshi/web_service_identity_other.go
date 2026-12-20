@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/iamcheyan/hoshi/internal/subprocess"
 )
 
 func isOwnedWebService(state webServiceState) bool {
@@ -16,7 +18,9 @@ func isOwnedWebService(state webServiceState) bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	data, err := exec.CommandContext(ctx, "ps", "-p", strconv.Itoa(state.PID), "-o", "command=").Output()
+	cmd := exec.CommandContext(ctx, "ps", "-p", strconv.Itoa(state.PID), "-o", "command=")
+	subprocess.Isolate(cmd)
+	data, err := cmd.Output()
 	expected := webServiceExecutable() + " " + webServiceCommand + " " + state.Address
 	return err == nil && strings.TrimSpace(string(data)) == expected
 }

@@ -18,6 +18,7 @@ import (
 
 	"github.com/iamcheyan/hoshi/internal/chat"
 	"github.com/iamcheyan/hoshi/internal/store"
+	"github.com/iamcheyan/hoshi/internal/subprocess"
 	"github.com/iamcheyan/hoshi/internal/webchat"
 )
 
@@ -140,6 +141,7 @@ func startDetachedWebService(cfg store.Settings, history store.Store, backend ch
 		return err
 	}
 	cmd := exec.Command(webServiceExecutable(), webServiceCommand, cfg.WebAddr)
+	subprocess.Isolate(cmd)
 	detachWebServiceProcess(cmd)
 	cmd.Stdin = bytes.NewReader(payload)
 	ready, err := cmd.StdoutPipe()

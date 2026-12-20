@@ -13,6 +13,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/iamcheyan/hoshi/internal/chat"
+	"github.com/iamcheyan/hoshi/internal/subprocess"
 )
 
 const clipboardTimeout = 15 * time.Second
@@ -98,6 +99,7 @@ func readWindowsClipboard(ctx context.Context) ([]byte, error) {
 	}
 	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-STA",
 		"-EncodedCommand", base64.StdEncoding.EncodeToString(encoded))
+	subprocess.Isolate(cmd)
 	stdout, writeEnd, err := os.Pipe()
 	if err != nil {
 		return nil, errors.New("could not read Windows clipboard")
