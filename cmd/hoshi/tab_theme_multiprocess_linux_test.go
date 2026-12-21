@@ -82,14 +82,17 @@ func TestTabThemeAcrossProcesses(t *testing.T) {
 	if err := os.MkdirAll(themeDir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	writeLiveTheme := func(rgb string) {
+	if err := os.WriteFile(filepath.Join(themeDir, "live.json"), []byte(`{"name":"live","extends":"live-parent"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	writeLiveParent := func(rgb string) {
 		t.Helper()
-		data := fmt.Sprintf(`{"name":"live","highlights":{"NormalFloat":{"bg":"#%s"},"CursorLine":{"bg":"#%s"},"TabLineSel":{"bg":"#%s"}}}`, rgb, rgb, rgb)
-		if err := os.WriteFile(filepath.Join(themeDir, "live.json"), []byte(data), 0600); err != nil {
+		data := fmt.Sprintf(`{"name":"live-parent","highlights":{"Normal":{"bg":"#%[1]s"},"NormalFloat":{"bg":"#%[1]s"},"CursorLine":{"bg":"#%[1]s"},"TabLineSel":{"bg":"#%[1]s"}}}`, rgb)
+		if err := os.WriteFile(filepath.Join(themeDir, "live-parent.json"), []byte(data), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	writeLiveTheme("123456")
+	writeLiveParent("123456")
 	socket := filepath.Join(dir, "tmux.sock")
 	run := func(args ...string) ([]byte, error) {
 		c := exec.Command(tmux, append([]string{"-S", socket}, args...)...)
@@ -250,10 +253,23 @@ func TestTabThemeAcrossProcesses(t *testing.T) {
 		return strings.Contains(bar, rgb) && strings.Contains(body, rgb)
 	}
 	wait(func(s string) bool { return hasLiveColor(s, "48;2;18;52;86") })
-	writeLiveTheme("223344")
+	writeLiveParent("223344")
 	wait(func(s string) bool { return hasLiveColor(s, "48;2;34;51;68") })
 	keys("M-Left")
-	wait(func(s string) bool { return strings.Contains(s, "Generating") && hasLiveColor(s, "48;2;34;51;68") })
+	// The fixture blocks the second response. No keys or model output can
+	// restore the NORMAL reader between the parent edit and the next capture.
+	waitForHistory := func(rgb string) {
+		t.Helper()
+		wait(func(s string) bool {
+			_, body, _ := strings.Cut(s, "\n")
+			text := ansi.Strip(body)
+			return hasLiveColor(s, rgb) && strings.Contains(text, "Generating") &&
+				strings.Contains(text, "palette-probe") && strings.Contains(text, "PALETTE-ANSWER")
+		})
+	}
+	waitForHistory("48;2;34;51;68")
+	writeLiveParent("345678")
+	waitForHistory("48;2;52;86;120")
 	select {
 	case body := <-started:
 		t.Fatalf("control leaked into model request: %s", body)

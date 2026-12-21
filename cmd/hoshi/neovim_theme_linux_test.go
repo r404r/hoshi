@@ -37,8 +37,10 @@ func TestNeovimThemePickerPTY(t *testing.T) {
 		t.Fatal("selector executed a plugin before confirmation")
 	}
 	p.keys("Enter")
-	p.waitText("Color theme: nvim:sunrise")
-	p.keys("Enter")
+	// Older versions leave the confirmation open; newer ones return to NORMAL.
+	if screen := p.waitText("Color theme: nvim:sunrise"); !strings.Contains(screen, "Ask a question") {
+		p.keys("Enter")
+	}
 	check := func() {
 		p.waitScreen("imported RGB", func(screen string) bool {
 			return strings.Contains(screen, "Ask a question") && strings.Contains(p.mustRun("capture-pane", "-pe"), "48;2;18;86;52")

@@ -422,6 +422,7 @@ func (e *Editor) browseTranscriptUntil(fd int, pause <-chan BusyPause, stop <-ch
 	viewState = &v
 	var width, previousTop int
 	var previous []string
+	var previousGeneration uint64
 	var exportNotice string
 	var scrollbarActive, scrollbarDragging bool
 	var scrollbarGrab int
@@ -657,6 +658,11 @@ redraw:
 				return err
 			}
 		}
+		// A composer tick can clear the screen without changing transcript rows.
+		generation := e.FrameInvalidation
+		if generation != previousGeneration {
+			previous = nil
+		}
 		for i, line := range lines {
 			if previousTop != topRows || len(previous) != len(lines) || previous[i] != line {
 				if e.InAltScreen {
@@ -667,7 +673,6 @@ redraw:
 				}
 			}
 		}
-		previous, previousTop = lines, topRows
 		searchRow := height
 		if ownsComposer {
 			searchRow = topRows + max(1, bodyRows-1)
@@ -716,6 +721,7 @@ redraw:
 		if err = writeSynchronizedFrame(e.out, frame.String()); err != nil {
 			return err
 		}
+		previous, previousTop, previousGeneration = lines, topRows, generation
 		// Refresh a resized viewport before interpreting mouse coordinates.
 		// Waiting directly for a key can otherwise leave the old-sized frame
 		// on screen until the first click, making that click target stale rows.

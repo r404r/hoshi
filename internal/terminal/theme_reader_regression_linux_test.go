@@ -3,6 +3,7 @@
 package terminal
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"sync/atomic"
@@ -56,5 +57,50 @@ func TestStandaloneFullscreenReaderAppliesThemeWithoutInputPTY(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("reader did not exit")
+	}
+}
+
+func TestNormalReaderRepaintsHistoryOnceAfterFrameInvalidation(t *testing.T) {
+	_, slave := openScrollPTY(t)
+	var out strings.Builder
+	e := New(slave, &out)
+	policy := DefaultBrowserPolicy()
+	e.BrowserPolicy = &policy
+	e.InAltScreen, e.ModalEditing = true, true
+	e.Transcript = func(int) string {
+		return strings.Repeat("older\n", 40) + "question\nanswer\n" + strings.Repeat("newer\n", 80)
+	}
+	e.TranscriptEntryRow = func(int, int) int { return 41 }
+
+	// The composer handles a theme tick synchronously between reader frames.
+	// No input or new transcript rows should be needed to restore the view.
+	ctx, stop := context.WithTimeout(t.Context(), 3*time.Second)
+	defer stop()
+	var frames []string
+	tick := func() error {
+		frames = append(frames, out.String())
+		out.Reset()
+		switch len(frames) {
+		case 1:
+			out.WriteString("\x1b[2J")
+			e.InvalidateFrame()
+		case 3:
+			stop()
+		}
+		return nil
+	}
+	if err := e.browseTranscriptUntil(int(slave.Fd()), nil, ctx.Done(), nil, keyIgnore, tick); err != nil {
+		t.Fatal(err)
+	}
+	if len(frames) != 3 {
+		t.Fatalf("got %d composer ticks, want 3", len(frames))
+	}
+	for i, frame := range frames[:2] {
+		if !strings.Contains(frame, "question") || !strings.Contains(frame, "answer") || strings.Contains(frame, "newer") {
+			t.Fatalf("frame %d did not show the selected history: %q", i, frame)
+		}
+	}
+	if strings.Contains(frames[2], "question") || strings.Contains(frames[2], "answer") {
+		t.Fatal("unchanged rows repainted again on the next tick")
 	}
 }
