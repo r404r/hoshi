@@ -17,6 +17,9 @@ func (a *app) releaseSessionWriter() {
 // Keep ownership across branch changes and re-selection of the same file.
 // A snapshot only retries ownership on an explicit reopen, never on input.
 func (a *app) setActiveSession(s store.Session) {
+	if a.editor != nil && !a.sameSessionPath(a.session, s) {
+		a.editor.ResetReadOnlyDraft()
+	}
 	if a.unlockWriter != nil && !s.ExternalPi && a.sameSessionPath(a.session, s) {
 		a.session = s
 		return

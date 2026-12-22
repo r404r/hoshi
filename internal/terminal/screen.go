@@ -31,6 +31,7 @@ type screen struct {
 	anchor                                        *bottomAnchor
 	color                                         bool
 	placeholder                                   string
+	relativeLineNumbers                           bool
 	busySuffix                                    string
 	promptOnSubmit                                bool
 	transcriptOutput                              bool

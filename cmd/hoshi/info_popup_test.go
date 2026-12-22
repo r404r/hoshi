@@ -16,7 +16,7 @@ func TestInfoPopupIsolated(t *testing.T) {
 	a.session.Name = "Example"
 	a.queued = []queuedMessage{{Text: "pending", FollowUp: true}}
 	for msg, want := range map[string]string{
-		" /SESSION ": "Example", "/config": "Harness:", "/tokens": "Session tokens", "/help": "Ctrl+C", "/queue": "pending", "/web status": "Web service:", "/index status": "Workspace search is off", "/changes": "No write/edit records",
+		" /SESSION ": "Example", "/config": "Harness:", "/tokens": "Session tokens", "/help": "Ctrl+C", "/queue": "pending", "/web status": "Web service:", "/changes": "No write/edit records",
 	} {
 		title, items := a.infoPopup(msg)
 		var rows []string
@@ -30,14 +30,14 @@ func TestInfoPopupIsolated(t *testing.T) {
 			t.Errorf("%s: missing title or %q", msg, want)
 		}
 	}
-	if live.Len() != 0 || a.editor.MenuCommand != "/original" || len(a.queued) != 1 || !a.queued[0].FollowUp || a.index != nil {
+	if live.Len() != 0 || a.editor.MenuCommand != "/original" || len(a.queued) != 1 || !a.queued[0].FollowUp {
 		t.Fatal("popup changed live state")
 	}
 }
 
 func TestInfoPopupFallthrough(t *testing.T) {
 	a := &app{}
-	for _, msg := range []string{"", "hello", `/help "`, "/help extra", "/session x", "/config set", "/queue restore", "/queue clear", "/web", "/web start", "/index", "/index build", "/index status extra", "/mcp enable x", "/mcp list x", "/changes x", "/model", "/settings"} {
+	for _, msg := range []string{"", "hello", `/help "`, "/help extra", "/session x", "/config set", "/queue restore", "/queue clear", "/web", "/web start", "/mcp enable x", "/mcp list x", "/changes x", "/model", "/settings"} {
 		if _, items := a.infoPopup(msg); items != nil {
 			t.Errorf("unexpected popup for %q", msg)
 		}

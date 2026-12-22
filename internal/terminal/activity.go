@@ -87,13 +87,17 @@ func (x *Activity) render(rows *[]string, h map[int]chatEntry, w int, color bool
 			indent = ""
 			marker = ""
 		}
-		parts := strings.Split(ansi.Hardwrap(s, max(1, w-1-len(indent)), true), "\n")
+		prefix := indent
+		if marker != "" {
+			prefix += marker
+		}
+		parts := strings.Split(ansi.Hardwrap(s, max(1, w-ansi.StringWidth(prefix)), true), "\n")
 		for i, part := range parts {
-			prefix := indent
+			rowPrefix := indent
 			if i == 0 && marker != "" {
-				prefix = marker
+				rowPrefix += marker
 			}
-			r := prefix + part
+			r := rowPrefix + part
 			if color {
 				r = "\x1b[" + c + "m" + r + "\x1b[0m"
 			}
@@ -153,13 +157,13 @@ func (x *Activity) render(rows *[]string, h map[int]chatEntry, w int, color bool
 	}
 	t = strings.TrimSuffix(t, " · ✓")
 	if !x.Open && x.Command {
-		t = compactMiddle(t, max(1, w-3))
+		t = compactMiddle(t, max(1, w-5))
 	}
 	lineWithMarker(m, t, c)
 	if x.Note != "" {
 		note := x.Note
 		if !x.Open && x.Command {
-			note = compactMiddle(note, max(1, w-7))
+			note = compactMiddle(note, max(1, w-9))
 		}
 		line("  └ "+note, c)
 	}

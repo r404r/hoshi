@@ -48,8 +48,8 @@ vim.api.nvim_set_hl(0, "Function", { link="Probe" })
 	}
 	theme.Set("default")
 	r := tabThemeReceiver{}
-	r.latest.Store(&tabThemeSnapshot{1, "nvim:blue"})
-	if !r.apply(&a) || theme.Current() != selected {
+	r.latest.Store(&tabThemeSnapshot{Version: 1, Name: "nvim:blue", RelativeNumber: true})
+	if !r.apply(&a) || theme.Current() != selected || !a.cfg.RelativeNumber {
 		t.Fatal("tab mismatch")
 	}
 	cfg := filepath.Join(t.TempDir(), "global.json")

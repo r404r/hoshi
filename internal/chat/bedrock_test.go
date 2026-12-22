@@ -3,7 +3,9 @@ package chat
 import (
 	"context"
 	"errors"
+	"log"
 	"math"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -18,6 +20,7 @@ import (
 	"github.com/aws/smithy-go/logging"
 	"github.com/aws/smithy-go/metrics"
 	"github.com/aws/smithy-go/tracing"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 
 	"github.com/iamcheyan/hoshi/internal/pimsg"
 )
@@ -306,6 +309,30 @@ func TestBedrockSDKConfiguration(t *testing.T) {
 		if endpointErr != nil || strings.Contains(endpoint.URI.String(), "example.invalid") || opts.Region != tc.want || opts.BaseEndpoint != nil || opts.Retryer.MaxAttempts() != 1 || opts.AppID != "" || !loggerOK || !tracerOK || !metricsOK {
 			t.Fatal("SDK did not honor region, endpoint, retry, or privacy settings")
 		}
+	}
+}
+
+func TestBedrockValidationDiagnosticLog(t *testing.T) {
+	previous := log.Writer()
+	var out strings.Builder
+	log.SetOutput(&out)
+	t.Cleanup(func() { log.SetOutput(previous) })
+	err := &types.ValidationException{Message: aws.String("maxTokens is outside the supported range")}
+	response := &smithyhttp.ResponseError{Response: &smithyhttp.Response{Response: &http.Response{StatusCode: http.StatusBadRequest, Header: http.Header{"X-Amzn-Requestid": []string{"request-123"}}}}, Err: err}
+	logBedrockDiagnostic(response, "converse_stream", "us-west-2", "fixture-model")
+	got := out.String()
+	for _, want := range []string{"ValidationException", "phase=\"converse_stream\"", "us-west-2", "fixture-model", "status=400", "request_id=\"request-123\"", "maxTokens is outside the supported range"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("diagnostic log missing %q: %q", want, got)
+		}
+	}
+	if strings.Contains(got, "secret prompt") {
+		t.Fatalf("diagnostic log contains request content: %q", got)
+	}
+	out.Reset()
+	logBedrockDiagnostic(errors.New("unrelated failure"), "converse_stream", "us-west-2", "fixture-model")
+	if out.Len() != 0 {
+		t.Fatalf("non-validation error was logged as a diagnostic: %q", out.String())
 	}
 }
 

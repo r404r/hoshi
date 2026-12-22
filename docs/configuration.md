@@ -15,7 +15,8 @@ Copy [settings.example.json](../settings.example.json) to either Pi settings loc
 | `sessionDir` | Select the Pi-compatible session directory. |
 | `compaction`, `retry` | Configure compaction thresholds and provider retry behavior. |
 | `theme`, `tuiMode` | Map supported theme and fullscreen choices. |
-| `ui.relative_number` | Display Neovim-style relative line numbers in the modal transcript reader; toggle at runtime with `:set relativenumber`. |
+| `ui.relative_number` | Display Neovim-style relative line numbers in the modal transcript reader; toggle in Settings or with `:set relativenumber`. |
+| `ui.show_scrollbar` | Show the transcript scrollbar (default: true); toggle in Settings. Hiding it does not disable scrolling or affect the draft editor scrollbar. |
 
 `settings.json` contains runtime and Pi-compatible interaction settings; model defaults and definitions live in Hoshi's `models.json`. Pi’s `images.autoResize` and `images.blockImages` fields apply to read-tool images and provider-bound requests. Hoshi retains images in the session when the selected model is text-only, then substitutes Pi’s model-specific placeholder when building the request. The read tool uses a 2000-pixel edge and 4.5 MiB base64 payload budget by default, and loads the selected provider/model `inputLimits.images.resize` overrides from Hoshi’s Pi-compatible `~/.config/hoshi/models.json`. Hoshi keeps its own hard byte and dimension caps. Supported images that already fit are passed through unchanged; images that require resizing are re-encoded, with EXIF orientation applied before output.
 

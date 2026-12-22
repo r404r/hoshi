@@ -9,8 +9,15 @@ import (
 )
 
 func TestComposerFocusHidesPlaceholderAndPreservesDraft(t *testing.T) {
-	for _, pal := range []theme.Theme{theme.Default(), theme.Blue()} {
+	for _, name := range theme.Names() {
+		pal, ok := theme.Lookup(name)
+		if !ok {
+			t.Fatalf("theme %q not found", name)
+		}
 		t.Run(pal.Name, func(t *testing.T) {
+			if pal.ComposerBG != pal.Background {
+				t.Fatalf("unfocused composer background %q differs from session background %q", pal.ComposerBG, pal.Background)
+			}
 			theme.SetTheme(pal)
 			t.Cleanup(func() { theme.Set("default") })
 			_, out := withKeys(t, "")

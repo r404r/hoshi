@@ -14,7 +14,7 @@
 | NORMAL 浏览 | `:` | 打开独立命令栏 |
 | NORMAL 浏览 | `/` 或 `?` | 在当前对话中向下或向上搜索 |
 | NORMAL 浏览 | `n` / `N` | 沿上次搜索方向 / 反方向跳转 |
-| NORMAL 浏览 | Space | 打开 Leader 菜单；`Space s` 对应 `:settings` |
+| NORMAL 浏览 | Space | 打开 Leader 菜单；`Space u` 集中管理界面选项，`Space u s` 打开应用设置 |
 | INSERT 输入 | Esc | 保留草稿并返回浏览 |
 | INSERT 输入 | Enter | 提交消息；生成期间按原有队列规则处理 |
 | COMMAND 命令 | Enter / Esc | 执行输入的命令 / 放弃命令，不发送消息 |

@@ -46,6 +46,7 @@ type Settings struct {
 type Tab struct {
 	ID             string
 	Name           string
+	Icon           string
 	SessionPath    string
 	ParentSession  string
 	ParentTab      string
@@ -121,6 +122,9 @@ func (s *Store) Add(tab *Tab) error {
 		return err
 	}
 	candidate.ID = hex.EncodeToString(id[:])
+	if candidate.Icon == "" {
+		candidate.Icon = RandomIcon(id[0])
+	}
 	candidate.CreatedAt = time.Now().UTC()
 	candidate.UpdatedAt = candidate.CreatedAt
 	candidate.Open = true

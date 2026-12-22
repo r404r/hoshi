@@ -77,7 +77,6 @@ Attach the `.log` files from that run to your report. The frontend, newly starte
 | **Streaming Markdown** | Renders as it generates, history preserves original format |
 | **Reading Mode** | NORMAL is a Vim-style conversation view (`h/j/k/l`, `g/G`) |
 | **Task Queue** | Keep typing while generating; queued messages are injected at tool boundaries (steer / follow-up timing) |
-| **Plugin System** | JSON manifest, ships with `xerj` |
 | **Session Persistence** | Pi v3 JSONL with branching, fork, and `/history` search-and-resume |
 | **Web Chat** | Use `Space w` or `/web start` to start a local background service, `/web status` to see its address and `/web stop` to stop it. Browse chats across workspaces and open one to see its directory. No tools are enabled. |
 | **Provider Auto-discovery** | Detects API keys in environment variables, queries model lists in parallel |
@@ -112,7 +111,6 @@ Attach the `.log` files from that run to your report. The frontend, newly starte
 | `/tabnew` · `/tabfork [task]` · `/tabs` · `/tabclose` · `/tabdiff` | Tab mode: new tab · fork tab (with optional task) · tab list · hide tab · show tab diff |
 | `/compact [force]` | Summarize history. Use [force](docs/configuration.md#context-compaction) to retain less history if needed. |
 | `/tokens` · `/changes` | Token usage · file changes this turn |
-| `/index` | Workspace search (XERJ) |
 | `/export` · `/update` · `/lang` | Export · update · language |
 | `:theme` · `Space u t` | Choose a built-in, custom JSON or installed Neovim theme |
 
@@ -168,7 +166,7 @@ Examples: [config.example.toml](config.example.toml) · [settings.example.json](
 
 ## Releases
 
-Push to `main` → tests → build 6-platform binaries + plugin packages → auto-create Release.
+Push to `main` → tests → build 6-platform binaries → auto-create Release.
 Manual `workflow_dispatch` with bump type also available.
 
 ## Docs
@@ -177,7 +175,6 @@ Manual `workflow_dispatch` with bump type also available.
 |----------|---------|
 | [Configuration](docs/configuration.md) | Full config reference |
 | [Tool Modes](docs/harness.md) | Security boundaries and permissions |
-| [Plugins](docs/plugins.md) | Install, packaging, and management |
 | [Terminal Interaction](docs/terminal-interaction.md) | Interaction spec, tab host, and task queue |
 | [Tool Activity](docs/tool-activity-design.md) | Output and expansion rules |
 | [Session Compat](docs/session-compatibility.md) | Pi JSONL compatibility |

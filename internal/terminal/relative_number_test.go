@@ -6,14 +6,45 @@ import (
 	"testing"
 )
 
+func TestRelativeContentWidthConvergesAfterWrapping(t *testing.T) {
+	var widths []int
+	content, gutter := relativeContentWidth(39, func(width int) int {
+		widths = append(widths, width)
+		if width == 36 {
+			return 100
+		}
+		return 101
+	})
+	if content != 35 || gutter != 4 || len(widths) != 2 {
+		t.Fatalf("content=%d gutter=%d passes=%v", content, gutter, widths)
+	}
+	if got := renderRelativeLineNumber(999999, 999999, relativeGutterWidth(1000000), false); got != "1000000 " {
+		t.Fatalf("large current line truncated: %q", got)
+	}
+}
+
+func TestReaderReusesGutterProbeRowsOnRedraw(t *testing.T) {
+	ed, _ := withKeys(t, "jjjjq")
+	ed.InAltScreen, ed.ModalEditing, ed.RelativeLineNumbers = true, true, true
+	ed.BrowserPolicy = loadBrowserPolicy(t)
+	calls := 0
+	ed.Transcript = func(int) string { calls++; return strings.Repeat("line\n", 150) }
+	if err := ed.browseTranscript(-1); err != nil {
+		t.Fatal(err)
+	}
+	if calls > 3 {
+		t.Fatalf("transcript wrapped %d times for unchanged redraws", calls)
+	}
+}
+
 func TestRelativeGutterUsesThemeAndRightAlignedCell(t *testing.T) {
 	plain := renderRelativeLineNumber(3, 1, 3, false)
 	if plain != " 2 " {
 		t.Fatalf("plain gutter=%q, want right-aligned relative 2", plain)
 	}
 	current := renderRelativeLineNumber(1, 1, 3, false)
-	if current != " 0 " {
-		t.Fatalf("current gutter=%q, want 0", current)
+	if current != " 2 " {
+		t.Fatalf("current gutter=%q, want one-based current line 2", current)
 	}
 }
 
@@ -62,12 +93,12 @@ func TestCountedNormalMotionMovesMultipleRows(t *testing.T) {
 	}
 }
 
-func TestRelativeLineNumberLabelUsesCursorZeroAndDistance(t *testing.T) {
+func TestRelativeLineNumberLabelUsesOneBasedCursorAndDistance(t *testing.T) {
 	for _, tc := range []struct {
 		row, cursor int
 		want        string
 	}{
-		{4, 4, "0"}, {2, 4, "2"}, {9, 4, "5"},
+		{4, 4, "5"}, {2, 4, "2"}, {9, 4, "5"}, {0, 0, "1"},
 	} {
 		if got := relativeLineNumberLabel(tc.row, tc.cursor); got != tc.want {
 			t.Fatalf("relativeLineNumberLabel(%d,%d)=%q, want %q", tc.row, tc.cursor, got, tc.want)

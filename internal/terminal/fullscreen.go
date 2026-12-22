@@ -168,7 +168,7 @@ func restoreDocumentColors(out, input []byte, fg, bg string) []byte {
 		if resetFG && fg != "" {
 			out = append(out, "\x1b["+fg+"m"...)
 		}
-		if resetBG {
+		if resetBG && bg != "" {
 			out = append(out, "\x1b["+bg+"m"...)
 		}
 	}
@@ -186,13 +186,55 @@ func writeSynchronizedFrame(out io.Writer, frame string) error {
 
 // Replace the text first, then clear the unused tail. Clearing the whole row
 // first briefly exposes a blank line during rapid repaints.
-func writeVisibleRow(frame *strings.Builder, row string, width int, background string) {
+func writeVisibleRow(frame *strings.Builder, row string, width int, fg, bg string) {
 	row = ansi.Truncate(row, width, "")
+	background := documentSGR(fg, bg)
+	frame.WriteString(background)
+	if background != "" {
+		row = string(restoreDocumentColors(nil, []byte(row), fg, bg))
+	}
 	frame.WriteString(row)
 	frame.WriteString("\x1b[0m")
 	if ansi.StringWidth(row) < width {
 		frame.WriteString(background)
 		frame.WriteString("\x1b[K")
+	}
+}
+
+// Paint before erasing, while preserving the incoming attributes for the
+// unused tail, just as an erase at the start of the row would have done.
+func writePlainVisibleRow(frame *strings.Builder, row string, width int) {
+	row = ansi.Truncate(row, width, "")
+	used := ansi.StringWidth(row)
+	if used >= width {
+		frame.WriteString(row)
+		return
+	}
+	frame.WriteString("\x1b7")
+	frame.WriteString(row)
+	frame.WriteString("\x1b8")
+	if used > 0 {
+		fmt.Fprintf(frame, "\x1b[%dC", used)
+	}
+	frame.WriteString("\x1b[K")
+	// DECRC restored the incoming rendition for EL; replay the row's SGRs so
+	// later rows inherit the same rendition as with erase-before-paint.
+	input := []byte(row)
+	parser := ansi.GetParser()
+	defer ansi.PutParser(parser)
+	for len(input) > 0 {
+		esc := bytes.IndexByte(input, '\x1b')
+		if esc < 0 {
+			break
+		}
+		seq, _, n, _ := ansi.DecodeSequence(input[esc:], ansi.NormalState, parser)
+		if n <= 0 {
+			break
+		}
+		if bytes.HasPrefix(seq, []byte("\x1b[")) && parser.Command() == 'm' {
+			frame.Write(seq)
+		}
+		input = input[esc+n:]
 	}
 }
 

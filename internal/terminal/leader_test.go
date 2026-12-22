@@ -9,6 +9,19 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+func TestTabLeaderContainsTitleAndIcon(t *testing.T) {
+	items := leaderMenu([]Completion{
+		{Value: "/tabtitle", Label: "/tabtitle Generate title"},
+		{Value: "/tabicon", Label: "/tabicon Choose icon"},
+	}, "\t", "en")
+	for key, want := range map[string]string{"a": "/tabtitle", "i": "/tabicon"} {
+		index := leaderKey(items, key)
+		if index < 0 || items[index].Value != want {
+			t.Fatalf("key %q: got %v, want %s", key, items, want)
+		}
+	}
+}
+
 func TestLeaderPopupNarrowWidth(t *testing.T) {
 	for _, width := range []int{18, 24, 40, 80} {
 		var out bytes.Buffer

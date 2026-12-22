@@ -21,6 +21,11 @@ type ChatWindow struct {
 	ToolGroupLabel                                             func(names []string, failed, stopped int) string
 	FocusedToolLabel                                           func(calls []ActivityCall) string
 	AnimateTools                                               bool
+	Color                                                      bool
+	ShowScrollbar                                              bool
+	RelativeLineNumbers                                        func() bool
+	ScreenHeight                                               func() int
+	CornerBadges                                               func() []CornerBadge
 	mu                                                         sync.Mutex
 	out                                                        io.Writer
 	region                                                     func() (int, int, int)
@@ -37,6 +42,9 @@ type ChatWindow struct {
 	approvalNotice                                             []string
 	inlineSelection                                            []string
 	live                                                       []string
+	liveRender                                                 func(width int) []string
+	liveWidth                                                  int
+	liveTheme                                                  string
 	offset                                                     int
 	reading                                                    bool
 	paintHolds                                                 int
@@ -52,6 +60,7 @@ type chatEntry struct {
 	activity *Activity
 	fold     *bool
 	text     string
+	render   func(width int) []string
 	group    *toolGroup
 	diff     *ToolCard
 	status   bool
@@ -62,11 +71,14 @@ type chatEntry struct {
 	styledValid               bool
 	promptColor, messageColor string
 	styledText                string
-	wrappedWidth              int
-	wrappedRows               []string
+	wrappedTheme              string
+	wrapCache                 map[int][]string
 }
 
 func (e *chatEntry) isBlankText() bool {
+	if e.render != nil {
+		return false
+	}
 	if !e.blankChecked {
 		e.blankText = strings.TrimSpace(ansi.Strip(e.text)) == ""
 		e.blankChecked = true
@@ -75,6 +87,19 @@ func (e *chatEntry) isBlankText() bool {
 }
 
 func (e *chatEntry) wrapped(width int) []string {
+	if e.render != nil {
+		themeKey := theme.Current().Name
+		if e.wrappedTheme != themeKey {
+			e.wrapCache = nil
+			e.wrappedTheme = themeKey
+		}
+		if rows, ok := e.wrapCache[width]; ok {
+			return rows
+		}
+		rows := e.render(width)
+		e.cacheWrap(width, rows)
+		return rows
+	}
 	text := e.text
 	if e.user {
 		pal := theme.Current()
@@ -95,15 +120,27 @@ func (e *chatEntry) wrapped(width int) []string {
 			}
 			e.styledValid = true
 			e.promptColor, e.messageColor = pal.Prompt, pal.UserMessage
-			e.wrappedRows = nil
+			e.wrapCache = nil
 		}
 		text = e.styledText
 	}
-	if e.wrappedRows == nil || e.wrappedWidth != width {
-		e.wrappedRows = wrapTranscriptText(text, width)
-		e.wrappedWidth = width
+	if rows, ok := e.wrapCache[width]; ok {
+		return rows
 	}
-	return e.wrappedRows
+	rows := wrapTranscriptText(text, width)
+	e.cacheWrap(width, rows)
+	return rows
+}
+
+func (e *chatEntry) cacheWrap(width int, rows []string) {
+	// Bound memory across resizes while retaining all normal gutter probes.
+	if len(e.wrapCache) >= 8 {
+		e.wrapCache = nil
+	}
+	if e.wrapCache == nil {
+		e.wrapCache = make(map[int][]string)
+	}
+	e.wrapCache[width] = rows
 }
 
 type toolGroup struct {
@@ -216,8 +253,8 @@ func (v *ChatWindow) write(p []byte, user bool) (int, error) {
 			v.partial = ""
 			s = s[1:]
 			if v.offset > 0 {
-				width, _, _ := v.region()
-				v.offset += len(wrapTranscriptText(line, width))
+				contentWidth, _, _ := v.viewportChromeLocked()
+				v.offset += len(wrapTranscriptText(line, contentWidth))
 			}
 		case '\a', '\b':
 			s = s[1:]
@@ -233,6 +270,28 @@ func (v *ChatWindow) write(p []byte, user bool) (int, error) {
 	return len(p), v.paintLocked()
 }
 
+// WriteBlock records a dynamic document block that re-renders for the active
+// viewport width and theme whenever the terminal resizes or enters transcript
+// browsing. The callback must return rows already fitted within width.
+func (v *ChatWindow) WriteBlock(render func(width int) []string) {
+	if render == nil {
+		return
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.partial != "" {
+		v.entries = append(v.entries, chatEntry{text: v.partial})
+		v.partial = ""
+	}
+	v.entries = append(v.entries, chatEntry{render: render})
+	if v.offset > 0 {
+		contentWidth, _, _ := v.viewportChromeLocked()
+		v.offset += len(v.entries[len(v.entries)-1].wrapped(contentWidth))
+	}
+	v.previous = nil
+	_ = v.paintLocked()
+}
+
 // WriteStatus records an application notice as a distinct block, without
 // inferring message type from visible text or terminal color.
 func (v *ChatWindow) WriteStatus(text string) {
@@ -246,8 +305,8 @@ func (v *ChatWindow) WriteStatus(text string) {
 		v.entries = append(v.entries, chatEntry{text: line, status: true})
 	}
 	if v.offset > 0 {
-		width, _, _ := v.region()
-		v.offset += len(wrapTranscriptText(text, width))
+		contentWidth, _, _ := v.viewportChromeLocked()
+		v.offset += len(wrapTranscriptText(text, contentWidth))
 	}
 	v.previous = nil
 	_ = v.paintLocked()
@@ -271,14 +330,14 @@ func (v *ChatWindow) EnsureBlankLine() {
 	}
 	if v.partial != "" {
 		if v.offset > 0 {
-			width, _, _ := v.region()
-			v.offset += len(wrapTranscriptText(v.partial, width))
+			contentWidth, _, _ := v.viewportChromeLocked()
+			v.offset += len(wrapTranscriptText(v.partial, contentWidth))
 		}
 		v.entries = append(v.entries, chatEntry{text: v.partial})
 		v.partial = ""
 	} else if len(v.entries) > 0 {
 		last := v.entries[len(v.entries)-1]
-		if last.activity == nil && last.group == nil && last.diff == nil && strings.TrimSpace(ansi.Strip(last.text)) == "" {
+		if last.activity == nil && last.group == nil && last.diff == nil && last.render == nil && strings.TrimSpace(ansi.Strip(last.text)) == "" {
 			return
 		}
 	}
@@ -300,20 +359,22 @@ func (v *ChatWindow) toolAnchorLocked() func() {
 		return func() {}
 	}
 	height := bottom - top + 1
+	contentWidth, _, _ := v.chromeLocked(width, height)
 	var starts []int
-	rows, _ := v.documentWithHeadersLocked(width, &starts)
-	start := max(0, len(rows)+len(v.live)-height-v.offset)
+	rows, _ := v.documentWithHeadersLocked(contentWidth, &starts)
+	live := v.liveRowsLocked(contentWidth)
+	start := max(0, len(rows)+len(live)-height-v.offset)
 	index := sort.Search(len(starts), func(i int) bool { return starts[i] > start }) - 1
 	return func() {
 		var current []int
-		updated, _ := v.documentWithHeadersLocked(width, &current)
+		updated, _ := v.documentWithHeadersLocked(contentWidth, &current)
 		if index >= 0 {
 			start += current[index] - starts[index]
 			if index+1 < len(current) && start >= current[index+1] {
 				start = current[index]
 			}
 		}
-		v.offset = max(0, len(updated)+len(v.live)-height-start)
+		v.offset = max(0, len(updated)+len(live)-height-start)
 	}
 }
 
@@ -442,7 +503,8 @@ func (v *ChatWindow) ToggleToolGroupAtScreenRow(screenRow int) bool {
 	if v.reading || v.selecting || v.lastWidth != width || v.lastTop != top || len(v.previous) != height {
 		return false
 	}
-	return v.toggleToolLocked(viewportRow, width, height, true)
+	contentWidth, _, _ := v.chromeLocked(width, height)
+	return v.toggleToolLocked(viewportRow, contentWidth, height, true)
 }
 
 // ToggleToolAtDocumentRow toggles a group or diff header at a zero-based
@@ -459,7 +521,8 @@ func (v *ChatWindow) ToggleToolAtDocumentRow(row, width int) bool {
 
 func (v *ChatWindow) toggleToolLocked(row, width, height int, relative bool) bool {
 	document, headers := v.documentWithHeadersLocked(width, nil)
-	start := max(0, len(document)+len(v.live)-height-v.offset)
+	live := v.liveRowsLocked(width)
+	start := max(0, len(document)+len(live)-height-v.offset)
 	if relative {
 		row += start
 	}
@@ -484,7 +547,7 @@ func (v *ChatWindow) toggleToolLocked(row, width, height int, relative bool) boo
 	if row < start {
 		start = max(row, start+len(updated)-len(document))
 	}
-	v.offset = max(0, len(updated)+len(v.live)-height-start)
+	v.offset = max(0, len(updated)+len(live)-height-start)
 	_ = v.paintLocked()
 	return true
 }
@@ -514,15 +577,54 @@ func (v *ChatWindow) RefreshToolCards() {
 	}
 }
 
+func (v *ChatWindow) liveRowsLocked(width int) []string {
+	if v.liveRender != nil {
+		themeKey := theme.Current().Name
+		if v.live == nil || v.liveWidth != width || v.liveTheme != themeKey {
+			v.live = v.liveRender(width)
+			v.liveWidth = width
+			v.liveTheme = themeKey
+		}
+	}
+	return v.live
+}
+
 func (v *ChatWindow) SetLive(rows []string) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.offset > 0 {
+		contentWidth, _, _ := v.viewportChromeLocked()
+		prev := len(v.liveRowsLocked(contentWidth))
 		// While the user is looking at history, keep the same document rows
 		// visible as the transient streamed reply grows or shrinks.
-		v.offset = max(0, v.offset+len(rows)-len(v.live))
+		v.offset = max(0, v.offset+len(rows)-prev)
 	}
+	v.liveRender = nil
+	v.liveWidth = 0
+	v.liveTheme = ""
 	v.live = append([]string(nil), rows...)
+	_ = v.paintLocked()
+}
+
+// SetLiveBlock sets a dynamic live streaming reply that re-renders for the
+// active viewport or transcript content width without double-wrapping.
+func (v *ChatWindow) SetLiveBlock(render func(width int) []string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	prev := 0
+	contentWidth := 0
+	if v.offset > 0 {
+		contentWidth, _, _ = v.viewportChromeLocked()
+		prev = len(v.liveRowsLocked(contentWidth))
+	}
+	v.liveRender = render
+	v.live = nil
+	v.liveWidth = 0
+	v.liveTheme = ""
+	if v.offset > 0 {
+		next := len(v.liveRowsLocked(contentWidth))
+		v.offset = max(0, v.offset+next-prev)
+	}
 	_ = v.paintLocked()
 }
 
@@ -574,7 +676,9 @@ func (v *ChatWindow) ScrolledTop() int {
 	if width < 2 || bottom < top {
 		return -1
 	}
-	return max(0, len(v.documentRowsLocked(width))+len(v.live)-(bottom-top+1)-v.offset)
+	height := bottom - top + 1
+	contentWidth, _, _ := v.chromeLocked(width, height)
+	return max(0, len(v.documentRowsLocked(contentWidth))+len(v.liveRowsLocked(contentWidth))-height-v.offset)
 }
 
 // BrowseStatus is placed in the footer's right-hand status slot while browsing history.
@@ -612,7 +716,7 @@ func (v *ChatWindow) BrowsePosition(width int) (firstRow, totalRows int) {
 		return 0, 0
 	}
 	height := bottom - top + 1
-	totalRows = len(v.documentRowsLocked(width)) + len(v.live)
+	totalRows = len(v.documentRowsLocked(width)) + len(v.liveRowsLocked(width))
 	firstRow = max(0, totalRows-height-v.offset)
 	return firstRow, totalRows
 }
@@ -623,7 +727,7 @@ func (v *ChatWindow) SharedTranscript(width, limit int) string {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	rows, _ := v.documentWithOptionsLocked(width, nil, true, true)
-	rows = append(rows, v.live...)
+	rows = append(rows, v.liveRowsLocked(width)...)
 	start, size := len(rows), 0
 	for start > 0 && size+len(rows[start-1])+1 <= limit {
 		start--
@@ -668,7 +772,7 @@ func (v *ChatWindow) transcript(width int, focused bool) string {
 	if n := len(v.inlineSelection); n > 0 && n <= len(rows) {
 		rows = rows[:len(rows)-n]
 	}
-	return strings.Join(append(rows, v.live...), "\n")
+	return strings.Join(append(rows, v.liveRowsLocked(width)...), "\n")
 }
 
 // TranscriptCursor is the last document position, independent of the draft.
@@ -690,12 +794,29 @@ func (v *ChatWindow) SetTranscriptTop(row, width int) {
 	v.flushQueuedScrollLocked()
 	_, top, bottom := v.region()
 	height := max(1, bottom-top+1)
-	total := len(v.documentRowsLocked(width)) + len(v.live)
+	contentWidth, _, _ := v.chromeLocked(width, height)
+	total := len(v.documentRowsLocked(contentWidth)) + len(v.liveRowsLocked(contentWidth))
 	if row < 0 {
 		v.offset = 0
 	} else {
 		v.offset = max(0, total-height-row)
 	}
+	v.previous = nil
+	if !v.reading {
+		_ = v.paintLocked()
+	}
+}
+
+// SetScrollbarVisible updates transcript chrome safely while rendering.
+func (v *ChatWindow) SetScrollbarVisible(visible bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.ShowScrollbar == visible {
+		return
+	}
+	v.ShowScrollbar = visible
+	// Force a full repaint so a stale scrollbar column is not left behind and
+	// the transcript is rewrapped to the new content width immediately.
 	v.previous = nil
 	if !v.reading {
 		_ = v.paintLocked()
@@ -725,7 +846,7 @@ func (v *ChatWindow) DocumentRowAtViewportPosition(position int, width int) int 
 	rows := v.documentRowsLocked(width)
 	_, top, bottom := v.region()
 	height := max(1, bottom-top+1)
-	total := len(rows) + len(v.live)
+	total := len(rows) + len(v.liveRowsLocked(width))
 	start := max(0, total-height-v.offset)
 	return min(max(0, start+position), max(0, total-1))
 }
@@ -734,7 +855,7 @@ func (v *ChatWindow) DocumentRowAtViewportPosition(position int, width int) int 
 // Wrap at render time so resizing never alters the recorded message.
 func wrapTranscriptText(line string, width int) []string {
 	plain := ansi.Strip(line)
-	if width < 5 || (!strings.HasPrefix(plain, PromptPrefix) && !strings.HasPrefix(plain, ChatIndent) && !strings.HasPrefix(plain, " ")) {
+	if width < 5 || (!strings.HasPrefix(plain, PromptPrefix) && !strings.HasPrefix(plain, ChatIndent) && !strings.HasPrefix(plain, " ") && !strings.HasPrefix(plain, "✦ ")) {
 		return transcriptRows(line, max(1, width-1))
 	}
 	prefix := ansi.Cut(line, 0, 2)
@@ -791,10 +912,16 @@ func (v *ChatWindow) documentWithOptionsLocked(width int, starts *[]int, focused
 				color = pal.Success
 			case "✗":
 				color = pal.Error
+			case "✓✗":
+				line = "\x1b[" + pal.Success + "m✓\x1b[0m\x1b[" + pal.Error + "m✗\x1b[0m \x1b[" + pal.Muted + "m" + singleLine(label) + "\x1b[0m"
+				wrapped := wrapTranscriptText("  "+line, width)
+				rows = append(rows[:summaryRow], append(wrapped, rows[summaryRow+summaryHeight:]...)...)
+				summaryHeight = len(wrapped)
+				return
 			}
 			line = "\x1b[" + color + "m" + marker + "\x1b[0m \x1b[" + pal.Muted + "m" + singleLine(label) + "\x1b[0m"
 		}
-		wrapped := strings.Split(ansi.Hardwrap("  "+line, max(1, width-1), true), "\n")
+		wrapped := wrapTranscriptText("  "+line, width)
 		rows = append(rows[:summaryRow], append(wrapped, rows[summaryRow+summaryHeight:]...)...)
 		summaryHeight = len(wrapped)
 	}
@@ -840,7 +967,7 @@ func (v *ChatWindow) documentWithOptionsLocked(width int, starts *[]int, focused
 			summaryRow = -1
 		}
 		currentActivity := entry.activity != nil
-		if currentActivity != previousActivity && len(rows) > 0 && rows[len(rows)-1] != "" && (currentActivity || entry.text != "") {
+		if currentActivity != previousActivity && len(rows) > 0 && rows[len(rows)-1] != "" && (currentActivity || entry.text != "" || entry.render != nil) {
 			rows = append(rows, "")
 		}
 		previousActivity = currentActivity
@@ -876,7 +1003,7 @@ func (v *ChatWindow) documentWithOptionsLocked(width int, starts *[]int, focused
 		}
 		rows = append(rows, wrapTranscriptText(v.partial, width)...)
 	}
-	if previousActivity && v.partial == "" && len(v.live) > 0 && len(rows) > 0 && rows[len(rows)-1] != "" {
+	if previousActivity && v.partial == "" && (len(v.live) > 0 || v.liveRender != nil) && len(rows) > 0 && rows[len(rows)-1] != "" {
 		rows = append(rows, "")
 	}
 	if len(omitControls) > 0 && omitControls[0] {
@@ -941,23 +1068,27 @@ func FormatFocusedToolSummary(calls []ActivityCall, label, runningLabel, failedL
 }
 
 func focusedToolMarker(calls []ActivityCall) string {
-	running, failed := false, false
+	running, succeeded, failed := false, false, false
 	for _, call := range calls {
 		if call.Running {
 			running = true
 		}
 		if call.Failed || call.Stopped {
 			failed = true
+		} else if !call.Running {
+			succeeded = true
 		}
 	}
-	switch {
-	case running:
-		return "▸"
-	case failed:
-		return "✗"
-	default:
-		return "✓"
+	if succeeded && failed {
+		return "✓✗"
 	}
+	if running {
+		return "▸"
+	}
+	if failed {
+		return "✗"
+	}
+	return "✓"
 }
 
 func focusedToolSummary(calls []ActivityCall) string {
@@ -1437,6 +1568,9 @@ func (v *ChatWindow) Reset() {
 	v.partial = ""
 	v.pending = ""
 	v.live = nil
+	v.liveRender = nil
+	v.liveWidth = 0
+	v.liveTheme = ""
 	v.offset = 0
 	v.previous = nil
 	_ = v.paintLocked()
@@ -1457,6 +1591,32 @@ func (v *ChatWindow) Batch(update func()) {
 	update()
 }
 
+// chromeLocked computes the body content width and optional chrome matching
+// the transcript reader so switching between Normal and Insert mode keeps the
+// gutter, scrollbar and line wrapping stationary.
+func (v *ChatWindow) chromeLocked(width, _ int) (contentWidth, gutterWidth int, scrollbar bool) {
+	contentWidth = width
+	if v.ShowScrollbar && width >= 8 {
+		scrollbar = true
+		contentWidth--
+	}
+	if v.RelativeLineNumbers != nil && v.RelativeLineNumbers() && width >= 20 {
+		contentWidth, gutterWidth = relativeContentWidth(contentWidth, func(w int) int {
+			rows := append(v.documentRowsLocked(w), v.liveRowsLocked(w)...)
+			for len(rows) > 1 && rows[len(rows)-1] == "" {
+				rows = rows[:len(rows)-1]
+			}
+			return max(1, len(rows))
+		})
+	}
+	return max(1, contentWidth), gutterWidth, scrollbar
+}
+
+func (v *ChatWindow) viewportChromeLocked() (contentWidth, gutterWidth int, scrollbar bool) {
+	width, top, bottom := v.region()
+	return v.chromeLocked(width, max(1, bottom-top+1))
+}
+
 func (v *ChatWindow) paintLocked() error {
 	if v.reading || v.paintHolds > 0 {
 		return nil
@@ -1466,8 +1626,14 @@ func (v *ChatWindow) paintLocked() error {
 		return nil
 	}
 	height := bottom - top + 1
-	document := v.documentRowsLocked(width)
-	document = append(document, v.live...)
+	contentWidth, gutterWidth, showScrollbar := v.chromeLocked(width, height)
+	document := v.documentRowsLocked(contentWidth)
+	document = append(document, v.liveRowsLocked(contentWidth)...)
+	if gutterWidth > 0 {
+		for len(document) > 1 && document[len(document)-1] == "" {
+			document = document[:len(document)-1]
+		}
+	}
 	v.offset = min(v.offset, max(0, len(document)-height))
 	end := len(document) - v.offset
 	start := max(0, end-height)
@@ -1484,12 +1650,59 @@ func (v *ChatWindow) paintLocked() error {
 			rows[i] = highlightSelection(rows[i], i, v.selectionRow1, v.selectionCol1, v.selectionRow2, v.selectionCol2)
 		}
 	}
+	if gutterWidth > 0 && !v.selecting {
+		cursorRow := max(0, len(document)-1)
+		if v.cursorWidth == contentWidth && v.cursorRow >= 0 && v.cursorRow < len(document) {
+			cursorRow = v.cursorRow
+		}
+		populated := min(height, end-start)
+		for i := 0; i < populated; i++ {
+			gutter := renderRelativeLineNumber(start+i, cursorRow, gutterWidth, v.Color)
+			rows[i] = gutter + rows[i]
+		}
+		for i := populated; i < height; i++ {
+			rows[i] = renderLineNumberMarker("~", gutterWidth, v.Color)
+		}
+	}
+	if v.CornerBadges != nil && !v.selecting {
+		if badges := v.CornerBadges(); len(badges) > 0 {
+			rightLimit := width
+			if showScrollbar {
+				rightLimit = width - 1
+			}
+			applyCornerBadges(rows, badges, rightLimit, v.Color, themeBackgroundSeq())
+		}
+	}
+	barHeight := 0
+	if showScrollbar && !v.selecting {
+		var barStart int
+		barStart, barHeight = scrollbarThumb(start, height, len(document))
+		if barHeight > 0 {
+			for i := 0; i < height; i++ {
+				glyph, style := "░", theme.Current().ScrollbarTrackBG
+				if i >= barStart && i < barStart+barHeight {
+					glyph, style = "█", theme.Current().ScrollbarThumbBG
+				}
+				if v.Color && style != "" {
+					glyph = "\x1b[0;" + style + "m \x1b[0m"
+				}
+				rows[i] = ansi.Cut(rows[i], 0, width-1)
+				rows[i] += strings.Repeat(" ", max(0, width-1-ansi.StringWidth(rows[i]))) + glyph
+			}
+		}
+	}
+	fullWidthRow := barHeight > 0 || (v.selecting && showScrollbar)
 	var frame strings.Builder
 	frame.WriteString("\x1b7")
 	for i, row := range rows {
 		if v.lastTop != top || v.lastWidth != width || len(v.previous) != height || v.previous[i] != row {
 			fmt.Fprintf(&frame, "\x1b[%d;1H\x1b[0m%s", top+i, themeBackgroundSeq())
-			writeVisibleRow(&frame, ansi.Truncate(row, width-1, ""), width, themeBackgroundSeq())
+			fg, bg := documentColors(theme.Current(), true)
+			if fullWidthRow {
+				writeVisibleRow(&frame, row, width, fg, bg)
+			} else {
+				writeVisibleRow(&frame, ansi.Truncate(row, width-1, ""), width, fg, bg)
+			}
 		}
 	}
 	var err error

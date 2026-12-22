@@ -69,14 +69,14 @@ func applyRuntimePreferences(raw map[string]any, p RuntimePreferences) {
 	if p.Style != "" {
 		set("chat", "style", p.Style)
 	}
-	if p.IndexEnabled != nil {
-		set("index", "enabled", *p.IndexEnabled)
-	}
 	if p.VimMode != nil {
 		set("ui", "vim_mode", *p.VimMode)
 	}
 	if p.RelativeNumber != nil {
 		set("ui", "relative_number", *p.RelativeNumber)
+	}
+	if p.ShowScrollbar != nil {
+		set("ui", "show_scrollbar", *p.ShowScrollbar)
 	}
 	if p.WebEnabled != nil {
 		set("web", "enabled", *p.WebEnabled)

@@ -203,6 +203,7 @@ func (a *app) loginCodex(args []string) {
 func (a *app) useCodex(model string) error {
 	if err := a.prefs.UpdateRuntimePreferences(func(p *store.RuntimePreferences) error {
 		p.Provider = chat.CodexProvider
+		p.PiProvider = ""
 		p.CodexModel = model
 		return nil
 	}); err != nil {
@@ -213,6 +214,9 @@ func (a *app) useCodex(model string) error {
 	a.backend = chat.NewStoredCodex(a.cfg.StateDir, a.cfg.ResponseTimeout)
 	a.history = a.defaultHistory()
 	a.resumeDefault = nil
+	if a.session.ExternalPi || a.sessionSnapshot {
+		return nil
+	}
 	a.setActiveSession(a.history.New(a.tr("未命名", "Untitled", "無題"), model))
 	a.session.Cwd = a.cwd()
 	if a.session.Pi != nil {

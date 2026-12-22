@@ -339,7 +339,7 @@ func TestLegacyQuery1SettingsAreIgnoredAndRemovedOnPreferenceUpdate(t *testing.T
 	path := filepath.Join(t.TempDir(), "config.toml")
 	writeTestFile(t, path, "[query1]\nenabled = true\n")
 	configured, err := Load(Options{ConfigPath: path})
-	if err != nil || configured.Index.Enabled {
+	if err != nil {
 		t.Fatalf("legacy Query-1 configuration should be ignored: %+v %v", configured, err)
 	}
 	prefs := Store{Root: configured.StateDir, Enabled: true}
@@ -556,71 +556,13 @@ func TestLoadKeepsExistingLegacyDirectories(t *testing.T) {
 	}
 }
 
-func TestIndexConfigAndValidation(t *testing.T) {
+func TestLegacyIndexConfigIsIgnored(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	path := filepath.Join(t.TempDir(), "config.toml")
-	writeTestFile(t, path, `
-[index]
-enabled = true
-endpoint = "https://example.com/v1/embeddings"
-model = "text-embedding-3-small"
-api_key_env = "TEST_EMBEDDING_KEY"
-top_k = 3
-max_chars = 4000
-max_files = 50
-max_file_bytes = 131072
-`)
-	got, err := Load(Options{ConfigPath: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !got.Index.Enabled || got.Index.Endpoint != "https://example.com/v1/embeddings" || got.Index.Model != "text-embedding-3-small" ||
-		got.Index.APIKeyEnv != "TEST_EMBEDDING_KEY" || got.Index.TopK != 3 || got.Index.MaxChars != 4000 ||
-		got.Index.MaxFiles != 50 || got.Index.MaxFileBytes != 131072 {
-		t.Fatalf("index settings: %+v", got.Index)
-	}
-
-	writeTestFile(t, path, "")
-	got, err = Load(Options{ConfigPath: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Index.Enabled || got.Index.Endpoint != "" || got.Index.Model != "" || got.Index.TopK != 6 ||
-		got.Index.MaxChars != 6000 || got.Index.MaxFiles != 2000 || got.Index.MaxFileBytes != 262144 {
-		t.Fatalf("index defaults: %+v", got.Index)
-	}
-
-	writeTestFile(t, path, "[index]\nendpoint = 'https://example.com/v1/embeddings'\nmodel = 'm'")
-	got, err = Load(Options{ConfigPath: path})
-	if err != nil || !got.Index.Enabled {
-		t.Fatalf("endpoint and model should enable index: %+v, %v", got.Index, err)
-	}
-	writeTestFile(t, path, "[index]\nenabled = false\nendpoint = 'https://example.com/v1/embeddings'\nmodel = 'm'")
-	got, err = Load(Options{ConfigPath: path})
-	if err != nil || got.Index.Enabled {
-		t.Fatalf("explicit enabled=false was ignored: %+v, %v", got.Index, err)
-	}
-
-	writeTestFile(t, path, "[index]\nenabled = true")
-	got, err = Load(Options{ConfigPath: path})
-	if err != nil || !got.Index.Enabled || got.Index.Endpoint != "" {
-		t.Fatalf("expected managed local index: %+v, %v", got.Index, err)
-	}
-
-	for _, text := range []string{
-		"[index]\nenabled = true\nendpoint = 'https://example.com/v1/chat/completions'\nmodel = 'm'",
-		"[index]\nenabled = true\nendpoint = 'http://example.com/v1/embeddings'\nmodel = 'm'",
-		"[index]\nenabled = true\nendpoint = 'https://example.com/v1/embeddings'\nmodel = 'm'\napi_key_env = 'not valid'",
-		"[index]\ntop_k = 0",
-		"[index]\nmax_chars = 500",
-		"[index]\nmax_files = 0",
-		"[index]\nmax_file_bytes = 1000",
-	} {
-		writeTestFile(t, path, text)
-		if _, err := Load(Options{ConfigPath: path}); err == nil {
-			t.Fatalf("accepted invalid index config %q", text)
-		}
+	writeTestFile(t, path, "[index]\nenabled = true\nendpoint = 'invalid'\n")
+	if _, err := Load(Options{ConfigPath: path}); err != nil {
+		t.Fatalf("legacy index settings should not prevent startup: %v", err)
 	}
 }
 
@@ -784,6 +726,30 @@ func TestRelativeNumberConfigAndRuntimePreference(t *testing.T) {
 	saved, err := Load(Options{ConfigPath: path})
 	if err != nil || saved.RelativeNumber {
 		t.Fatalf("runtime relative numbers = %v, error=%v", saved.RelativeNumber, err)
+	}
+}
+
+func TestScrollbarConfigAndRuntimePreference(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	initial, err := Load(Options{})
+	if err != nil || !initial.ShowScrollbar {
+		t.Fatalf("default scrollbar = %v, error=%v", initial.ShowScrollbar, err)
+	}
+	path := filepath.Join(t.TempDir(), "config.toml")
+	writeTestFile(t, path, "[ui]\nshow_scrollbar = false\n")
+	configured, err := Load(Options{ConfigPath: path})
+	if err != nil || configured.ShowScrollbar {
+		t.Fatalf("configured scrollbar = %v, error=%v", configured.ShowScrollbar, err)
+	}
+	prefs := Store{Root: configured.StateDir, Enabled: true}
+	enabled := true
+	if err := prefs.UpdateRuntimePreferences(func(p *RuntimePreferences) error { p.ShowScrollbar = &enabled; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := Load(Options{ConfigPath: path})
+	if err != nil || !saved.ShowScrollbar {
+		t.Fatalf("runtime scrollbar = %v, error=%v", saved.ShowScrollbar, err)
 	}
 }
 

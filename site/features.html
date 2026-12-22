@@ -26,7 +26,7 @@
   <h1 data-en="Feature guide" data-ja="機能ガイド">功能指南</h1>
   <p class="lede" data-en="Run hoshi in your project directory. Enter commands starting with / in the chat and commands starting with hoshi in your shell." data-ja="プロジェクトのディレクトリで hoshi を起動します。/ で始まるコマンドはチャットに、hoshi で始まるコマンドはシェルに入力してください。">在项目目录里启动 hoshi。以 / 开头的命令在聊天框里输入，以 hoshi 开头的命令在终端里运行。</p>
   <nav class="contents">
-    <a href="#harness">Harness</a><a href="#vim">Vim</a><a href="#eco">ECO</a><a href="#pi">Pi</a><a href="#xerj">XERJ</a>
+    <a href="#harness">Harness</a><a href="#vim">Vim</a><a href="#eco">ECO</a><a href="#pi">Pi</a>
   </nav>
   <section id="harness">
     <h2 data-en="Harness · Choose what the model can do" data-ja="Harness · モデルが使えるツールを選ぶ">Harness · 选择模型能用的工具</h2>
@@ -57,16 +57,6 @@
 hoshi --fork ./session.jsonl</code></pre>
     <p data-en="Use --session to resume. To try another approach without changing the original, use --fork to copy the full tree to a new file with a new ID. In chat, use /tree to switch branches." data-ja="--session で再開します。元のファイルを変えずに別案を試すには、--fork でツリー全体を新しい ID の別ファイルにコピーします。チャット内では /tree で分岐を切り替えます。">--session 用于继续会话。想保留原文件、试试另一种方案，用 --fork 把整棵会话树复制到有新 ID 的文件中。聊天时用 /tree 切换分支。</p>
     <p data-en="Compatibility is partial. Pi extensions and provider-specific reasoning data may not carry over. Hoshi still defaults to readonly." data-ja="互換性は一部に限られます。Pi の拡張機能やプロバイダー固有の推論データは引き継げない場合があります。Hoshi の既定の権限は readonly のままです。">兼容范围有限：Pi 扩展和供应商专有的推理数据不一定能沿用。Hoshi 仍默认使用 readonly 权限。</p>
-  </section>
-  <section id="xerj">
-    <h2 data-en="XERJ · Find code in an unfamiliar project" data-ja="XERJ · 初めて読むプロジェクトでコードを探す">XERJ · 在陌生项目里找代码</h2>
-    <p data-en="Install the local search plugin and enable it separately. Start Hoshi in the project directory." data-ja="ローカル検索プラグインをインストールしてから有効にします。プロジェクトのディレクトリで Hoshi を起動してください。">先安装本地检索插件，再单独启用它。在项目目录里启动 Hoshi。</p>
-    <pre><code>hoshi plugins install xerj
-hoshi plugins enable xerj
-hoshi</code></pre>
-    <p data-en="Turn on XERJ in /settings. The first search builds the index. In the Hoshi source tree, try asking “Where does --fork copy the session tree? Show the file and function.” Local search ranks snippets by word frequency, so include an exact flag or function name when possible." data-ja="/settings で XERJ をオンにします。初回の検索で索引を作成します。Hoshi のソースなら「--fork でセッションツリーをコピーするファイルと関数は？」と尋ねてみてください。ローカル検索は単語の出現頻度で候補を順位付けするため、わかれば正確なオプション名や関数名を添えます。">在 /settings 里打开 XERJ。首次检索会构建索引。在 Hoshi 源码目录里可以问：“--fork 在哪里复制会话树？请给出文件和函数名。”本地检索按词频为片段排序，知道参数或函数原名时，尽量写进问题。</p>
-    <p data-en="The Qwen4-35B-A3B test compared XERJ on and off with ECO off in both runs. It did not measure ECO performance." data-ja="Qwen4-35B-A3B のテストでは ECO を無効にしたまま XERJ の有無を比較しました。ECO の性能を測ったものではありません。">Qwen4-35B-A3B 实测对比的是 XERJ 开关，两组都关闭了 ECO，不能用来判断 ECO 的提速效果。</p>
-    <a href="https://github.com/iamcheyan/hoshi/blob/main/docs/xerj-local-benchmark.md" data-en="Test questions and results (Chinese)" data-ja="テストの設問と結果（中国語）">查看测试题目与结果</a>
   </section>
 </main>
 <script>

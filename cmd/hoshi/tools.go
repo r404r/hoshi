@@ -183,24 +183,20 @@ func workspaceSystemPromptWithMode(base string, availableTools []string, semanti
 	}
 	tools := strings.Join(availableTools, ", ")
 	fmt.Fprintf(&b, "Tools: %s.\n", tools)
-	if semantic && toolSet[semanticSearchTool.Name] {
-		b.WriteString("For workspace questions, start with the supplied <workspace_index> results when available. Otherwise use semantic_search. Verify relevant results with read when available.")
+	var guidance []string
+	if toolSet["ls"] || toolSet["find"] {
+		guidance = append(guidance, "inspect the workspace layout with the available ls or find tools")
+	}
+	if toolSet["grep"] {
+		guidance = append(guidance, "locate relevant symbols or text with grep")
+	}
+	if toolSet["read"] {
+		guidance = append(guidance, "read relevant file sections")
+	}
+	if len(guidance) == 0 {
+		b.WriteString("No workspace tools are enabled. Answer from the conversation and ask for files or access when needed.")
 	} else {
-		var guidance []string
-		if toolSet["ls"] || toolSet["find"] {
-			guidance = append(guidance, "inspect the workspace layout with the available ls or find tools")
-		}
-		if toolSet["grep"] {
-			guidance = append(guidance, "locate relevant symbols or text with grep")
-		}
-		if toolSet["read"] {
-			guidance = append(guidance, "read relevant file sections")
-		}
-		if len(guidance) == 0 {
-			b.WriteString("No workspace tools are enabled. Answer from the conversation and ask for files or access when needed.")
-		} else {
-			b.WriteString("For questions about this workspace, " + strings.Join(guidance, ", and ") + ".")
-		}
+		b.WriteString("For questions about this workspace, " + strings.Join(guidance, ", and ") + ".")
 	}
 	if webSearch {
 		b.WriteString(" For current events, external documentation, package versions, or facts that are not in local files, call web_search.")
@@ -412,14 +408,6 @@ func formatToolCallSummary(call chat.ToolCall) string {
 			return "web_search"
 		}
 		return fmt.Sprintf("web_search %q", q)
-	case "semantic_search":
-		var args semanticSearchArgs
-		_ = decodeToolArgs(call.Arguments, &args)
-		q := clean(strings.TrimSpace(args.Query))
-		if q == "" {
-			return "XERJ"
-		}
-		return fmt.Sprintf("XERJ %q", q)
 	case "shell", "bash":
 		var args struct {
 			Command string `json:"command"`
@@ -500,10 +488,6 @@ func formatToolResultStyled(call chat.ToolCall, elapsed time.Duration, out chat.
 	pal := theme.Current()
 	nameColor := pal.Tool
 	mark := "✓"
-	if toolName == "XERJ" {
-		nameColor = pal.ToolAccent
-		mark = "✶"
-	}
 	nameStyled := "\x1b[" + nameColor + "m" + toolName + "\x1b[0m"
 	if hasRest {
 		nameStyled += " " + rest
@@ -513,9 +497,6 @@ func formatToolResultStyled(call chat.ToolCall, elapsed time.Duration, out chat.
 		return fmt.Sprintf("  \x1b["+pal.Error+"m✗\x1b[0m %s  \x1b["+pal.Muted+"m%s\x1b[0m  \x1b["+pal.Error+"m%s\x1b[0m", nameStyled, dur, clean(err.Error()))
 	}
 	markStyled := "\x1b[" + pal.Success + "m" + mark + "\x1b[0m"
-	if toolName == "XERJ" {
-		markStyled = "\x1b[" + pal.ToolAccent + "m" + mark + "\x1b[0m"
-	}
 	if label := editResultLabel(call, out); label != "" {
 		if label == "no_op" || label == "already_applied" {
 			markStyled = "\x1b[" + pal.Muted + "m·\x1b[0m"
@@ -581,10 +562,6 @@ func (a *app) workspaceRichToolHandlerWithUpdates(ctx context.Context, call chat
 	}
 	if call.Name == "web_search" {
 		text, err := a.runWebSearch(ctx, call.Arguments)
-		return chat.ToolOutput{Text: text}, err
-	}
-	if call.Name == "semantic_search" {
-		text, err := a.runSemanticSearch(ctx, call.Arguments)
 		return chat.ToolOutput{Text: text}, err
 	}
 	if call.Name == "read" || call.Name == "read_file" {

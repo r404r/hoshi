@@ -1,6 +1,31 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
+
+func TestSetCommandNamesTheRelativeNumberAction(t *testing.T) {
+	for _, tc := range []struct{ lang, want string }{
+		{"zh", "切换相对行号显示"},
+		{"en", "Toggle relative line numbers"},
+		{"ja", "相対行番号の表示を切り替え"},
+	} {
+		a := &app{lang: tc.lang}
+		found := false
+		for _, command := range a.commandCatalog(false, false) {
+			if command.name == "/set" {
+				found = true
+				if !strings.Contains(command.desc, tc.want) {
+					t.Fatalf("%s /set description = %q", tc.lang, command.desc)
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("%s /set command missing", tc.lang)
+		}
+	}
+}
 
 func TestTabBarSettingOffersModes(t *testing.T) {
 	a := &app{lang: "en"}
@@ -13,12 +38,12 @@ func TestTabBarSettingOffersModes(t *testing.T) {
 	}
 }
 
-func TestSettingsMenuIncludesTabBarOption(t *testing.T) {
+func TestSettingsMenuExcludesUIOptions(t *testing.T) {
 	a := &app{lang: "en"}
+	uiCommands := map[string]bool{"/lang": true, "/theme": true, "/set": true, "/scrollbar": true, "/tabbar": true, "/clean": true}
 	for _, item := range a.settingsChoices() {
-		if item.Search == "/tabbar" && item.Label == "Tab bar" && item.Right == "Auto" {
-			return
+		if uiCommands[item.Search] {
+			t.Fatalf("UI option %q should be under Space u", item.Search)
 		}
 	}
-	t.Fatal("settings choices lack the tab bar option")
 }

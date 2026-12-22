@@ -29,17 +29,12 @@ internal/            ← 核心库（145 个 .go 文件）
   store/            ← 会话持久化（Pi v3 JSONL）、compaction
   session/          ← 会话管理
   images/           ← 图片处理
-  plugins/          ← 插件加载框架
   webchat/          ← 本地 Web 聊天服务
   theme/            ← 配色主题
   update/           ← 自更新逻辑
   pimsg/            ← Pi 消息格式兼容
 
-plugins/             ← 插件元数据（JSON manifest）
-  xerj/
-
 scripts/             ← 构建与维护脚本
-  package-plugins.go ← 插件打包（tar.gz / zip）
   test-chat-window.py
   update-bedrock-prices.py
 
@@ -48,9 +43,9 @@ docs/                ← 项目文档
   harness.md         ← harness 模式与安全边界
   pi-harness-compatibility.md
   pi-tool-ui-compatibility.md
-  plugins.md
   session-compatibility.md
   theme.md
+  ui-feedback-guidelines.md
   maintenance-review.md
 ```
 
@@ -79,7 +74,6 @@ docs/                ← 项目文档
 - 生成 `SHA256SUMS`，创建 GitHub Release
 - 也可通过 `workflow_dispatch` 手动触发并选择 bump 类型（patch / minor / major）
 - 当前最新 tag：`v0.0.70`（GitHub Release 比本地 tag 更新）
-- 插件打包：`go run scripts/package-plugins.go`
 
 ## 分支惯例
 
@@ -101,12 +95,6 @@ docs/                ← 项目文档
 ## 配置
 
 用户配置位于 `~/.config/hoshi/config.toml`，参考仓库内 `config.example.toml`。不在仓库中存放任何密钥或凭据。
-
-## 插件
-
-插件通过 JSON manifest 描述，由 `scripts/package-plugins.go` 打包为平台特定归档：
-
-- `xerj` — 第三方插件（见 NOTICE）
 
 ## 终端图标与字体
 

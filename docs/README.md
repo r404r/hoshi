@@ -6,7 +6,6 @@
 
 - [`../README.md`](../README.md)：项目介绍、安装、配置入口和用户使用说明。
 - [`configuration.md`](configuration.md)：配置字段及其优先级。
-- [`plugins.md`](plugins.md)：插件清单、管理和打包。
 - [`terminal-interaction.md`](terminal-interaction.md)：终端选择器、确认、队列及交互布局约定。
 - [`theme.md`](theme.md)：终端主题和颜色语义。
 
@@ -22,7 +21,6 @@
 
 - [`maintenance-review.md`](maintenance-review.md)：维护评审记录。
 - [`website-web-acceptance.md`](website-web-acceptance.md)：官网三语与主题、内嵌 Web 服务和跨工作区索引的验收证据及待补缺口。
-- [`xerj-local-benchmark.md`](xerj-local-benchmark.md)：XERJ 本地检索基准和分析。
 - [`voice_mode_design.md`](voice_mode_design.md)：语音模式设计记录。
 - [`voice_mode_test_report.md`](voice_mode_test_report.md)：语音模式测试记录。
 

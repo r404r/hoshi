@@ -3,6 +3,7 @@ package terminal
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -510,7 +511,7 @@ func TestFocusedTranscriptCollapsesToolsWithoutMutation(t *testing.T) {
 	_, _ = v.Write([]byte("answer\n"))
 	original := v.Transcript(80)
 	focused := v.FocusedTranscript(80)
-	if !strings.Contains(focused, "question") || !strings.Contains(focused, "answer") || strings.Contains(focused, "private file") || strings.Contains(focused, "tool output") || strings.Contains(focused, "result") || strings.Count(focused, "Tool activity") != 1 || !strings.Contains(focused, "read ×2") || !strings.Contains(focused, "shell ×1") || !strings.Contains(focused, "failed 1") || !strings.Contains(focused, "\n\n  ✗ Tool activity") {
+	if !strings.Contains(focused, "question") || !strings.Contains(focused, "answer") || strings.Contains(focused, "private file") || strings.Contains(focused, "tool output") || strings.Contains(focused, "result") || strings.Count(focused, "Tool activity") != 1 || !strings.Contains(focused, "read ×2") || !strings.Contains(focused, "shell ×1") || !strings.Contains(focused, "failed 1") || !strings.Contains(focused, "✓✗ Tool activity") || !strings.Contains(focused, "\n\n  ✓✗ Tool activity") {
 		t.Fatalf("focused transcript: %q", focused)
 	}
 	if !x.Open || v.Transcript(80) != original {
@@ -705,5 +706,212 @@ func TestOverlayComposesWideEdgesAndRestoresFullGlyphs(t *testing.T) {
 	v.RestoreRegion(2, 2, 6, 1)
 	if !strings.Contains(out.String(), "中文日本語中文日本") || strings.Contains(out.String(), "\x1b[2K") {
 		t.Fatalf("restore lost full glyphs: %q", out.String())
+	}
+}
+
+func TestChatWindowWriteBlockReflowsOnResize(t *testing.T) {
+	width := 40
+	v := NewChatWindow(io.Discard, func() (int, int, int) { return width, 1, 20 })
+	calls := 0
+	text := "第一段用于测试窗口宽度变化时是否会自适应重排，而不是产生锯齿状的二次折行。"
+	v.WriteBlock(func(w int) []string {
+		calls++
+		parts := strings.Split(AvoidLineStartPunctuation(text, max(1, w-3)), "\n")
+		for i := range parts {
+			if i == 0 {
+				parts[i] = "✦ " + parts[i]
+			} else {
+				parts[i] = ChatIndent + parts[i]
+			}
+		}
+		return parts
+	})
+	v.EnsureBlankLine()
+	_, _ = v.Write([]byte("next\n"))
+
+	wide := strings.Split(v.Transcript(80), "\n")
+	if len(wide) != 3 || wide[1] != "" || wide[2] != "next" {
+		t.Fatalf("wide transcript = %#v, want 1 reply row + blank + next", wide)
+	}
+	beforeCache := calls
+	_ = v.Transcript(80)
+	if calls != beforeCache {
+		t.Fatalf("expected cached block for same width, got %d calls (was %d)", calls, beforeCache)
+	}
+
+	narrow := strings.Split(v.Transcript(24), "\n")
+	if len(narrow) <= len(wide) {
+		t.Fatalf("narrow transcript did not reflow to more rows: %#v", narrow)
+	}
+	for i, row := range narrow[:len(narrow)-2] {
+		if ansi.StringWidth(row) >= 24 {
+			t.Fatalf("narrow row %d too wide (%d): %q", i, ansi.StringWidth(row), row)
+		}
+		if i == 0 && !strings.HasPrefix(row, "✦ ") {
+			t.Fatalf("first row missing assistant marker: %q", row)
+		}
+		if i > 0 && !strings.HasPrefix(row, ChatIndent) {
+			t.Fatalf("continuation row %d missing indent: %q", i, row)
+		}
+	}
+
+	rewidened := strings.Split(v.Transcript(80), "\n")
+	if len(rewidened) != 3 {
+		t.Fatalf("rewidened transcript stayed narrow: %#v", rewidened)
+	}
+}
+
+func TestWrapTranscriptTextIndentsAssistantMarker(t *testing.T) {
+	rows := wrapTranscriptText("\x1b[35m✦\x1b[0m 一二三四五六七八", 12)
+	if len(rows) < 2 {
+		t.Fatalf("expected wrapped rows, got %#v", rows)
+	}
+	if !strings.HasPrefix(ansi.Strip(rows[0]), "✦ ") {
+		t.Fatalf("first row = %q", rows[0])
+	}
+	for i, row := range rows[1:] {
+		if !strings.HasPrefix(ansi.Strip(row), ChatIndent) {
+			t.Fatalf("continuation row %d missing ChatIndent: %q", i+1, row)
+		}
+	}
+}
+
+func TestChatWindowScrollbarVisibilityChangesContentWidth(t *testing.T) {
+	var out bytes.Buffer
+	v := NewChatWindow(&out, func() (int, int, int) { return 40, 2, 6 })
+	v.SetScrollbarVisible(true)
+	width, _, bar := v.chromeLocked(40, 5)
+	if width != 39 || !bar {
+		t.Fatalf("shown width=%d bar=%v", width, bar)
+	}
+	v.SetScrollbarVisible(false)
+	width, _, bar = v.chromeLocked(40, 5)
+	if width != 40 || bar {
+		t.Fatalf("hidden width=%d bar=%v", width, bar)
+	}
+}
+
+func TestChatWindowGutterUsesWrappedDocumentRows(t *testing.T) {
+	var out bytes.Buffer
+	v := NewChatWindow(&out, func() (int, int, int) { return 40, 1, 5 })
+	v.RelativeLineNumbers = func() bool { return true }
+	v.WriteBlock(func(width int) []string {
+		if width >= 37 {
+			return strings.Split(strings.TrimSuffix(strings.Repeat("x\n", 100), "\n"), "\n")
+		}
+		return strings.Split(strings.TrimSuffix(strings.Repeat("x\n", 101), "\n"), "\n")
+	})
+	width, gutter, _ := v.chromeLocked(40, 5)
+	if width != 36 || gutter != 4 {
+		t.Fatalf("width=%d gutter=%d", width, gutter)
+	}
+}
+
+func TestChatWindowGutterIgnoresTrailingSeparator(t *testing.T) {
+	v := NewChatWindow(io.Discard, func() (int, int, int) { return 40, 1, 5 })
+	v.RelativeLineNumbers = func() bool { return true }
+	_, _ = v.Write([]byte(strings.Repeat("x\n", 99)))
+	v.EnsureBlankLine()
+	width, gutter, _ := v.chromeLocked(40, 5)
+	readerWidth, readerGutter := relativeContentWidth(40, func(w int) int { return len(transcriptRows(v.Transcript(w), w)) })
+	if width != readerWidth || gutter != readerGutter || gutter != 3 {
+		t.Fatalf("chat=(%d,%d) reader=(%d,%d)", width, gutter, readerWidth, readerGutter)
+	}
+}
+
+func TestChatEntryCachesGutterProbeWidths(t *testing.T) {
+	calls := 0
+	e := chatEntry{render: func(width int) []string { calls++; return []string{fmt.Sprint(width)} }}
+	for i := 0; i < 5; i++ {
+		e.wrapped(37)
+		e.wrapped(36)
+	}
+	if calls != 2 {
+		t.Fatalf("rendered %d times, want once per width", calls)
+	}
+}
+
+func TestChatWindowRelativeNumbersUseOneBasedCurrentLineAndTildeFillers(t *testing.T) {
+	var out bytes.Buffer
+	v := NewChatWindow(&out, func() (int, int, int) { return 40, 2, 6 })
+	v.RelativeLineNumbers = func() bool { return true }
+	v.ScreenHeight = func() int { return 20 }
+	_, _ = v.Write([]byte("new session"))
+	v.Paint(true)
+	rows := v.ScreenRows()
+	if len(rows) == 0 || !strings.HasPrefix(ansi.Strip(rows[0]), " 1 new session") {
+		t.Fatalf("initial line should start at 1: %#v", rows)
+	}
+	if !strings.Contains(ansi.Strip(rows[1]), " ~ ") {
+		t.Fatalf("blank line marker should stay in gutter: %#v", rows)
+	}
+}
+
+func TestChatColoredScrollFrameRestoresBackgroundAfterGutter(t *testing.T) {
+	theme.SetTheme(theme.Blue())
+	t.Cleanup(func() { theme.Set("default") })
+	var out bytes.Buffer
+	v := NewChatWindow(&out, func() (int, int, int) { return 40, 2, 6 })
+	v.Color = true
+	v.ShowScrollbar = true
+	v.RelativeLineNumbers = func() bool { return true }
+	for i := 1; i <= 12; i++ {
+		_, _ = v.Write([]byte(fmt.Sprintf("line %02d\n", i)))
+	}
+	v.SaveTranscriptCursor(36, 9, 0)
+	out.Reset()
+	v.SetTranscriptTop(7, 40)
+	frame := out.String()
+	gutter := renderRelativeLineNumber(7, 9, 3, true)
+	fg, bg := documentColors(theme.Current(), true)
+	want := string(restoreDocumentColors(nil, []byte(gutter), fg, bg)) + "line 08"
+	if !strings.Contains(frame, want) || !strings.Contains(frame, "\x1b[?2026h") || strings.Contains(frame, "\x1b[2J") {
+		t.Fatalf("colored scroll frame lost its background or cleared the screen: %q", frame)
+	}
+	out.Reset()
+	v.Paint(false)
+	if out.Len() != 0 {
+		t.Fatalf("unchanged frame was repainted: %q", out.String())
+	}
+}
+
+func TestChatWindowKeepsRelativeLineNumbersAndScrollbarInInsertMode(t *testing.T) {
+	var out bytes.Buffer
+	v := NewChatWindow(&out, func() (int, int, int) { return 40, 2, 6 })
+	v.ShowScrollbar = true
+	v.RelativeLineNumbers = func() bool { return true }
+	v.ScreenHeight = func() int { return 20 }
+	for i := 1; i <= 12; i++ {
+		_, _ = v.Write([]byte(fmt.Sprintf("line %02d\n", i)))
+	}
+	// Content width is 40 - 3 (gutter for height 20) - 1 (scrollbar) = 36.
+	v.SaveTranscriptCursor(36, 9, 0)
+	v.SetTranscriptTop(7, 40)
+	out.Reset()
+	v.Paint(true)
+	rows := v.ScreenRows()
+	if len(rows) != 5 {
+		t.Fatalf("rows=%d, want 5: %#v", len(rows), rows)
+	}
+	// Top visible row is index 7 ("line 08"), cursor is index 9 ("line 10").
+	wantPrefixes := []string{" 2 line 08", " 1 line 09", "10 line 10", " 1 line 11", " 2 line 12"}
+	hasThumb, hasTrack := false, false
+	for i, want := range wantPrefixes {
+		plain := ansi.Strip(rows[i])
+		if !strings.HasPrefix(plain, want) {
+			t.Fatalf("row %d = %q, want prefix %q", i, plain, want)
+		}
+		if ansi.StringWidth(plain) != 40 {
+			t.Fatalf("row %d width = %d, want 40: %q", i, ansi.StringWidth(plain), plain)
+		}
+		if strings.HasSuffix(plain, "█") {
+			hasThumb = true
+		}
+		if strings.HasSuffix(plain, "░") {
+			hasTrack = true
+		}
+	}
+	if !hasThumb || !hasTrack {
+		t.Fatalf("expected scrollbar thumb and track in Insert mode, rows=%#v", rows)
 	}
 }

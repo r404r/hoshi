@@ -18,6 +18,7 @@ type PiModel struct {
 	Provider, ID, Name, API, Endpoint string
 	ContextWindow, MaxTokens          int
 	Key                               string
+	AuthHeader                        bool
 	Headers                           map[string]string
 	Compat                            map[string]json.RawMessage
 }
@@ -29,15 +30,17 @@ type piModelDefinition struct {
 	BaseURL       string                     `json:"baseUrl"`
 	ContextWindow int                        `json:"contextWindow"`
 	MaxTokens     int                        `json:"maxTokens"`
+	Headers       map[string]string          `json:"headers"`
 	Compat        map[string]json.RawMessage `json:"compat"`
 }
 type piProviderDefinition struct {
-	API     string                     `json:"api"`
-	BaseURL string                     `json:"baseUrl"`
-	APIKey  string                     `json:"apiKey"`
-	Headers map[string]string          `json:"headers"`
-	Compat  map[string]json.RawMessage `json:"compat"`
-	Models  []piModelDefinition        `json:"models"`
+	API        string                     `json:"api"`
+	BaseURL    string                     `json:"baseUrl"`
+	APIKey     string                     `json:"apiKey"`
+	AuthHeader bool                       `json:"authHeader"`
+	Headers    map[string]string          `json:"headers"`
+	Compat     map[string]json.RawMessage `json:"compat"`
+	Models     []piModelDefinition        `json:"models"`
 }
 
 type HoshiModelDefaults struct {
@@ -113,9 +116,31 @@ func LoadPiModels() ([]PiModel, error) {
 			if base == "" {
 				base = p.BaseURL
 			}
+			if base == "" {
+				if builtIn, ok := PiProviderEndpoint(provider); ok {
+					base = builtIn
+				}
+			}
+			if api == "" && base != "" {
+				if strings.EqualFold(provider, "anthropic") {
+					api = "anthropic-messages"
+				} else {
+					api = "openai-completions"
+				}
+			}
 			base = strings.TrimRight(base, "/")
 			if base != "" && !strings.HasSuffix(base, "/chat/completions") {
 				base += "/chat/completions"
+			}
+			headers := map[string]string{}
+			for k, v := range p.Headers {
+				headers[k] = v
+			}
+			for k, v := range m.Headers {
+				headers[k] = v
+			}
+			if len(headers) == 0 {
+				headers = nil
 			}
 			compat := map[string]json.RawMessage{}
 			for k, v := range p.Compat {
@@ -124,7 +149,7 @@ func LoadPiModels() ([]PiModel, error) {
 			for k, v := range m.Compat {
 				compat[k] = v
 			}
-			result = append(result, PiModel{Provider: provider, ID: m.ID, Name: m.Name, API: api, Endpoint: base, ContextWindow: m.ContextWindow, MaxTokens: m.MaxTokens, Key: p.APIKey, Headers: p.Headers, Compat: compat})
+			result = append(result, PiModel{Provider: provider, ID: m.ID, Name: m.Name, API: api, Endpoint: base, ContextWindow: m.ContextWindow, MaxTokens: m.MaxTokens, Key: p.APIKey, AuthHeader: p.AuthHeader, Headers: headers, Compat: compat})
 		}
 	}
 	sort.Slice(result, func(i, j int) bool {
@@ -174,10 +199,13 @@ func NewPiModelBackend(m PiModel, stream bool, timeout time.Duration) (*OpenAI, 
 		return nil, err
 	}
 	b := NewOpenAIWithReadTimeout(m.Endpoint, stream, timeout)
-	b.apiKey = key
+	if key != "" {
+		b.apiKey = key
+	}
 	b.anthropic = m.API == "anthropic-messages"
 	b.piMaxTokens = m.MaxTokens
-	b.piHeaders = make(map[string]string, len(m.Headers))
+	b.piHeaders = make(map[string]string, len(m.Headers)+1)
+	hasAuthHeader := false
 	for k, v := range m.Headers {
 		v, err = resolvePiSecret(v)
 		if err != nil {
@@ -186,7 +214,13 @@ func NewPiModelBackend(m PiModel, stream bool, timeout time.Duration) (*OpenAI, 
 		if strings.ContainsAny(k+v, "\r\n") {
 			return nil, errors.New("invalid Pi provider header")
 		}
+		if strings.EqualFold(k, "Authorization") {
+			hasAuthHeader = true
+		}
 		b.piHeaders[k] = v
+	}
+	if m.AuthHeader && b.apiKey != "" && !hasAuthHeader {
+		b.piHeaders["Authorization"] = "Bearer " + b.apiKey
 	}
 	return b, nil
 }

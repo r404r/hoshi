@@ -120,7 +120,7 @@ func TestForkDraftTabsPTY(t *testing.T) {
 	}
 	waitDraft := func() {
 		p.waitScreen("fork draft", func(s string) bool {
-			return strings.Contains(s, "Fork") && strings.Contains(s, "Ask a question") && !strings.Contains(s, "fixture-fork-reply")
+			return strings.Contains(s, "Fork") && strings.Contains(s, "›") && !strings.Contains(s, "fixture-fork-reply")
 		})
 	}
 
@@ -164,7 +164,7 @@ func TestForkDraftTabsPTY(t *testing.T) {
 	assertGit(1)
 	assertQuiet()
 	p.waitScreen("second fork editor", func(s string) bool {
-		return strings.Count(strings.SplitN(s, "\n", 2)[0], "Fork") == 2 && strings.Contains(s, "Ask a question") && !strings.Contains(s, "fixture-fork-reply")
+		return strings.Count(strings.SplitN(s, "\n", 2)[0], "Fork") == 2 && strings.Contains(s, "›") && !strings.Contains(s, "fixture-fork-reply")
 	})
 	submit("command-fork-first-prompt")
 	awaitHandoff("later-parent-message", "alt-fork-first-prompt")
@@ -199,7 +199,7 @@ func TestForkDraftTabsPTY(t *testing.T) {
 	assertGit(2)
 	assertQuiet()
 	p.waitScreen("historical fork editor", func(s string) bool {
-		return strings.Count(strings.SplitN(s, "\n", 2)[0], "Fork") == 3 && strings.Contains(s, "Ask a question") && !strings.Contains(s, "fixture-fork-reply")
+		return strings.Count(strings.SplitN(s, "\n", 2)[0], "Fork") == 3 && strings.Contains(s, "›") && !strings.Contains(s, "fixture-fork-reply")
 	})
 	submit("historical-fork-first-prompt")
 	awaitHandoff("historical-goal", "after-historical-selection")

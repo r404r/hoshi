@@ -180,6 +180,9 @@ func (a *app) piTreeCommand(command string, args []string) error {
 	if err != nil {
 		return err
 	}
+	if view.Model == "" && a.cfg.Model != "" {
+		view.Model = a.cfg.Model
+	}
 	a.openSession(view)
 	a.draft = draft
 	return nil

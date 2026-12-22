@@ -70,12 +70,7 @@ func (a *app) activateDraftTab() error {
 	if session.ExternalPi || session.Pi == nil || canonicalProjectPath(session.Pi.CWD()) != canonicalProjectPath(dest.Dir) {
 		return errors.New("tab session workspace does not match its worktree")
 	}
-	a.indexMu.Lock()
 	err = os.Chdir(dest.Dir)
-	if err == nil {
-		a.index = nil
-	}
-	a.indexMu.Unlock()
 	if err != nil {
 		return err
 	}

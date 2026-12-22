@@ -85,12 +85,9 @@ func (b *activityBook) start(a *app, c chat.ToolCall, boundary bool) {
 		key = "search"
 		label = a.tr("搜索", "Search", "検索")
 		target = fmt.Sprintf("%q", displaySafe(arg.Pattern))
-	case "web_search", "semantic_search":
+	case "web_search":
 		key = c.Name
-		label = "✶ XERJ"
-		if key == "web_search" {
-			label = a.tr("联网搜索", "Web search", "ウェブ検索")
-		}
+		label = a.tr("联网搜索", "Web search", "ウェブ検索")
 		target = fmt.Sprintf("%q", displaySafe(arg.Query))
 	case "edit", "write":
 		key = "file:" + target
@@ -144,7 +141,7 @@ func (g *phaseGroup) paint(a *app) {
 	switch g.key {
 	case "browse":
 		x.Marker = "󰈔 "
-	case "search", "semantic_search", "web_search":
+	case "search", "web_search":
 		x.Marker = " "
 	case "env":
 		x.Marker = "󰒓 "

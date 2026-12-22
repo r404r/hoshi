@@ -479,7 +479,11 @@ func (a *app) selectModel(model string) error {
 	if err := a.saveSelectedModel(model); err != nil {
 		return err
 	}
-	a.showModel()
+	if a.session.ExternalPi || a.sessionSnapshot {
+		a.line(a.tr("默认模型：", "Default model: ", "既定モデル：") + model + a.tr("（当前只读会话内容未修改）", " (read-only session unchanged)", "（読み取り専用セッションは未変更）"))
+	} else {
+		a.showModel()
+	}
 	if a.editor != nil {
 		a.editor.PaintBottom()
 	}
@@ -487,16 +491,16 @@ func (a *app) selectModel(model string) error {
 }
 
 func (a *app) saveSelectedModel(model string) error {
-	if a.sessionSnapshot {
-		return store.ErrSessionOpen
-	}
 	if a.cfg.Provider == chat.NPUProvider && model != a.cfg.Model {
 		return errors.New("configure npu.model_dir and restart Hoshi to choose another Intel NPU model")
 	}
+	readOnly := a.session.ExternalPi || a.sessionSnapshot
 	next := a.session
-	next.Model = model
-	if err := a.history.State(&next); err != nil {
-		return err
+	if !readOnly {
+		next.Model = model
+		if err := a.history.State(&next); err != nil {
+			return err
+		}
 	}
 	if err := a.history.SaveModel(model); err != nil {
 		return err
@@ -512,7 +516,10 @@ func (a *app) saveSelectedModel(model string) error {
 	} else if err := a.prefs.SaveModel(model); err != nil {
 		return err
 	}
-	a.session = next
+	a.cfg.Model = model
+	if !readOnly {
+		a.session = next
+	}
 	return nil
 }
 
@@ -525,18 +532,43 @@ func (a *app) useOpenAIEndpoint(endpoint, model string) error {
 	}
 	cfg.PiProvider = ""
 	if err := a.prefs.UpdateRuntimePreferences(func(p *store.RuntimePreferences) error {
-		p.Provider, p.Endpoint = "openai", cfg.Endpoint
+		p.Provider, p.Endpoint, p.PiProvider = "openai", cfg.Endpoint, ""
 		return nil
 	}); err != nil {
 		return err
 	}
 	a.cfg = cfg
+	a.cfg.Model = model
 	a.backend = chat.NewOpenAIWithReadTimeout(cfg.Endpoint, cfg.Stream, cfg.ResponseTimeout)
 	a.history = a.defaultHistory()
 	a.history.Root = cfg.ConversationDir
 	a.resumeDefault = nil
-	a.setActiveSession(a.history.New(a.tr("未命名", "Untitled", "無題"), model))
+	if !a.session.ExternalPi && !a.sessionSnapshot {
+		a.setActiveSession(a.history.New(a.tr("未命名", "Untitled", "無題"), model))
+	}
 	return nil
+}
+
+func (a *app) resolvePiModelArg(arg string) (chat.PiModel, bool, error) {
+	models, err := chat.LoadPiModels()
+	if err != nil || len(models) == 0 {
+		return chat.PiModel{}, false, err
+	}
+	if provider, id, ok := strings.Cut(arg, "/"); ok && provider != "" && id != "" {
+		for _, m := range models {
+			if m.Provider == provider && m.ID == id {
+				return m, true, nil
+			}
+		}
+	}
+	if a.cfg.PiProvider != "" {
+		for _, m := range models {
+			if m.Provider == a.cfg.PiProvider && m.ID == arg {
+				return m, true, nil
+			}
+		}
+	}
+	return chat.PiModel{}, false, nil
 }
 
 func (a *app) usePiModel(m chat.PiModel) error {
@@ -548,13 +580,23 @@ func (a *app) usePiModel(m chat.PiModel) error {
 	if err != nil {
 		return err
 	}
+	sameProvider := a.cfg.Provider == "openai" && a.cfg.PiProvider == m.Provider && a.cfg.Endpoint == cfg.Endpoint
 	cfg.PiProvider = m.Provider
+	if err := a.prefs.UpdateRuntimePreferences(func(p *store.RuntimePreferences) error {
+		p.Provider, p.Endpoint, p.PiProvider = "openai", cfg.Endpoint, m.Provider
+		return nil
+	}); err != nil {
+		return err
+	}
 	a.cfg = cfg
+	a.cfg.Model = m.ID
 	a.backend = backend
 	a.history = a.defaultHistory()
 	a.history.Root = cfg.ConversationDir
 	a.resumeDefault = nil
-	a.setActiveSession(a.history.New(a.tr("未命名", "Untitled", "無題"), m.ID))
+	if !a.session.ExternalPi && !a.sessionSnapshot && !sameProvider {
+		a.setActiveSession(a.history.New(a.tr("未命名", "Untitled", "無題"), m.ID))
+	}
 	return nil
 }
 

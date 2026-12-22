@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/iamcheyan/hoshi/internal/tabstate"
 	"github.com/iamcheyan/hoshi/internal/theme"
 	"github.com/rivo/uniseg"
 	"golang.org/x/term"
@@ -50,9 +51,9 @@ type CloseRequester interface {
 }
 
 type View struct {
-	ID, Name, Status, Message string
-	Open, Fork                bool
-	Session                   *Session
+	ID, Name, Icon, Status, Message string
+	Open, Fork                      bool
+	Session                         *Session
 }
 
 const (
@@ -826,6 +827,12 @@ func (h *host) bar() string {
 		return v.ID == h.active || (hoverClose && v.ID == h.hovered)
 	}
 	tabPrefix := func(v View) string {
+		if glyph := tabstate.IconGlyph(v.Icon); glyph != "" {
+			if v.Fork {
+				return " " + glyph + " fork "
+			}
+			return " " + glyph + " "
+		}
 		if v.Fork {
 			return " 󰘬 fork "
 		}

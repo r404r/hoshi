@@ -120,7 +120,6 @@ hoshi --name "读书笔记" @notes.md "概括第三章"
 | **流式 Markdown** | 边生成边排版，历史保留原始格式 |
 | **阅读模式** | NORMAL 中用 Vim 风格按键浏览对话（`h/j/k/l`、`g/G`） |
 | **任务队列** | 生成中可继续输入，消息排队后在工具边界自动插入（插话 / 后续两种时机） |
-| **插件系统** | JSON manifest，提供 `xerj` |
 | **会话持久化** | Pi v3 JSONL，支持分支、fork 与 `:history` 搜索恢复 |
 | **网页聊天** | 在终端用 `Space w` 或 `:web start` 启动本机后台服务，`:web status` 查看地址，`:web stop` 停止。左栏汇集各工作区会话，打开后显示所属目录。仅聊天，不调用工具。 |
 | **供应商自动发现** | 环境变量中的 API Key 自动识别，并行查询模型列表 |
@@ -156,7 +155,6 @@ hoshi --name "读书笔记" @notes.md "概括第三章"
 | `:tabnew` · `:tabfork [任务]` · `:tabs` · `:tabclose` · `:tabdiff` | 多标签模式：新建标签 · 分叉标签（可选直接附带任务）· 标签列表 · 隐藏标签 · 查看标签 diff |
 | `:compact [force]` | 压缩历史。若默认保留范围覆盖整个会话，使用 [force](docs/configuration.md#context-compaction) 尝试缩小保留范围 |
 | `:tokens` · `:changes` | Token 用量 · 本轮文件变更 |
-| `:index` | 工作区检索（XERJ） |
 | `:export` · `:update` · `:lang` | 导出 · 更新 · 语言 |
 | `:theme` · `Space u t` | 选择内置、自定义 JSON 或本机 Neovim 主题 |
 
@@ -221,7 +219,6 @@ hoshi --name "读书笔记" @notes.md "概括第三章"
 |------|------|
 | [配置参考](docs/configuration.md) | 完整配置项说明 |
 | [工具模式](docs/harness.md) | 安全边界与权限 |
-| [插件系统](docs/plugins.md) | 安装、打包与管理 |
 | [终端交互](docs/terminal-interaction.md) | 交互规范、多标签宿主与排队机制 |
 | [工具活动显示](docs/tool-activity-design.md) | 输出与展开规则 |
 | [会话兼容性](docs/session-compatibility.md) | Pi JSONL 兼容 |

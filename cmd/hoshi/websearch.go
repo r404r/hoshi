@@ -267,7 +267,10 @@ func fetchSearchJSON(ctx context.Context, method, endpoint string, payload []byt
 	if req.Header.Get("User-Agent") == "" {
 		req.Header.Set("User-Agent", "hoshi/"+version)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	// Never follow redirects: API keys travel in custom headers that Go does
+	// not strip on cross-host redirects.
+	client := &http.Client{Timeout: 60 * time.Second, CheckRedirect: mcpNoRedirect}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, errors.New("search endpoint is unreachable")
 	}

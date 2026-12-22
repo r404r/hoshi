@@ -12,6 +12,62 @@ import (
 	"github.com/iamcheyan/hoshi/internal/theme"
 )
 
+func TestWriteSynchronizedFrameKeepsVisibilityChangesInsideOneFrame(t *testing.T) {
+	var out bytes.Buffer
+	frame := "\x1b[?25l\x1b[1;1Hupdated row\x1b[?25h"
+	if err := writeSynchronizedFrame(&out, frame); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := out.String(), "\x1b[?2026h"+frame+"\x1b[?2026l"; got != want {
+		t.Fatalf("frame was not emitted atomically: %q", got)
+	}
+}
+
+func TestVisibleRowRestoresBackgroundAfterStyledGutter(t *testing.T) {
+	const bg = "\x1b[44m"
+	var frame strings.Builder
+	writeVisibleRow(&frame, "\x1b[31m 1 \x1b[0mtext\x1b[0m", 12, "", "44")
+	want := bg + "\x1b[31m 1 \x1b[0m" + bg + "text\x1b[0m" + bg + "\x1b[0m" + bg + "\x1b[K"
+	if got := frame.String(); got != want {
+		t.Fatalf("row lost its background: got %q want %q", got, want)
+	}
+}
+
+func TestVisibleRowRestoresOnlyResetColors(t *testing.T) {
+	var frame strings.Builder
+	row := "\x1b[31;45mred\x1b[49mstill-red\x1b[0;32mgreen\x1b[0;34;46mblue"
+	writeVisibleRow(&frame, row, 80, "37", "44")
+	for _, want := range []string{
+		"\x1b[31;45mred\x1b[49m\x1b[44mstill-red",
+		"\x1b[0;32m\x1b[44mgreen",
+		"\x1b[0;34;46mblue",
+	} {
+		if !strings.Contains(frame.String(), want) {
+			t.Errorf("missing %q in %q", want, frame.String())
+		}
+	}
+}
+
+func TestPlainVisibleRowPaintsBeforeErasingWithIncomingAttributes(t *testing.T) {
+	for _, tc := range []struct {
+		row   string
+		width int
+		want  string
+	}{
+		{"abc", 8, "\x1b7abc\x1b8\x1b[3C\x1b[K"},
+		{"界a", 5, "\x1b7界a\x1b8\x1b[3C\x1b[K"},
+		{"界a", 2, "界"},
+		{"", 1, "\x1b7\x1b8\x1b[K"},
+		{"\x1b[41mx\x1b[0m", 4, "\x1b7\x1b[41mx\x1b[0m\x1b8\x1b[1C\x1b[K\x1b[41m\x1b[0m"},
+	} {
+		var frame strings.Builder
+		writePlainVisibleRow(&frame, tc.row, tc.width)
+		if got := frame.String(); got != tc.want {
+			t.Errorf("row %q width %d: got %q, want %q", tc.row, tc.width, got, tc.want)
+		}
+	}
+}
+
 func TestReserveKeepsComposerAndBodySeparate(t *testing.T) {
 	var out bytes.Buffer
 	a := bottomAnchor{}

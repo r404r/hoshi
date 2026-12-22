@@ -28,7 +28,7 @@ type Theme struct {
 	Error       string
 	Warning     string
 
-	// Tool output: ordinary tool names and the XERJ/semantic-search accent.
+	// Tool output colors.
 	Tool       string
 	ToolAccent string
 
@@ -108,7 +108,7 @@ func Default() Theme {
 		SearchHighlight: "30;48;2;255;215;0",
 		OverlayFG:       "37", BadgeFG: "30", BadgeBG: "102",
 		MenuFG: "37", MenuBG: "48;2;24;24;24", MenuSelectedFG: "30", MenuSelectedBG: "47",
-		FocusBG: "48;2;48;48;48", ComposerBG: "48;2;32;32;32", ComposerFocusBG: "48;2;60;60;60", NoticeFG: "38;2;230;236;230", NoticeBG: "48;2;48;64;52",
+		FocusBG: "48;2;48;48;48", ComposerBG: documentBG, ComposerFocusBG: "48;2;60;60;60", NoticeFG: "38;2;230;236;230", NoticeBG: "48;2;48;64;52",
 		ScrollbarTrackBG: "48;2;18;18;18", ScrollbarThumbBG: "48;2;255;255;0",
 		TabInactiveFG: tabBarFG, TabInactiveBG: tabBarBG,
 		TabActiveFG: documentFG, TabActiveBG: documentBG,
@@ -133,7 +133,7 @@ func Blue() Theme {
 		Foreground: "38;2;255;215;0", CursorFG: "30", CursorBG: "48;2;255;215;0", VisualFG: "38;2;255;255;255", VisualBG: "48;5;30", OverlayFG: "38;2;255;255;255", BadgeFG: "30", BadgeBG: "48;5;30", Background: "48;2;0;0;135",
 		MenuFG: "38;2;255;255;255", MenuBG: "48;2;0;0;135",
 		MenuSelectedFG: "38;2;0;0;135", MenuSelectedBG: "48;2;255;255;255",
-		FocusBG: "48;2;0;95;175", ComposerBG: "48;2;0;35;125", ComposerFocusBG: "48;2;0;95;175", NoticeFG: "38;2;255;255;255", NoticeBG: "48;2;0;135;135",
+		FocusBG: "48;2;0;95;175", ComposerBG: "48;2;0;0;135", ComposerFocusBG: "48;2;0;95;175", NoticeFG: "38;2;255;255;255", NoticeBG: "48;2;0;135;135",
 		ScrollbarTrackBG: "48;2;0;0;170", ScrollbarThumbBG: "48;2;95;255;255",
 		FooterFG: "38;2;255;215;0", FooterBG: "48;2;0;0;135",
 		TabInactiveFG: "38;2;170;170;170", TabInactiveBG: "48;2;0;0;170",
@@ -148,7 +148,6 @@ func Kanagawa() Theme {
 	const (
 		sumiInk0     = "22;22;29"
 		sumiInk3     = "31;31;40"
-		sumiInk4     = "42;42;55"
 		sumiInk5     = "54;54;70"
 		waveBlue1    = "34;50;73"
 		waveBlue2    = "45;79;103"
@@ -202,7 +201,7 @@ func Kanagawa() Theme {
 		MenuSelectedFG:   "38;2;" + fujiWhite,
 		MenuSelectedBG:   "48;2;" + waveBlue2,
 		FocusBG:          "48;2;" + sumiInk5,
-		ComposerBG:       "48;2;" + sumiInk4,
+		ComposerBG:       "48;2;" + sumiInk3,
 		ComposerFocusBG:  "48;2;" + sumiInk5,
 		ScrollbarTrackBG: "48;2;" + sumiInk0,
 		ScrollbarThumbBG: "48;2;" + springViolet,

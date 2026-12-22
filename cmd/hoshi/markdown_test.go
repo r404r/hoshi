@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -249,6 +250,89 @@ func TestMarkdownWrapAvoidsClosingPunctuation(t *testing.T) {
 		for _, row := range rows[1:] {
 			if strings.HasPrefix(ansi.Strip(row), "。") {
 				t.Fatalf("unexpected line start: %#v", rows)
+			}
+		}
+	}
+}
+
+func TestAssistantReplyReflowsOnChatWindowResizeAndTranscriptWidth(t *testing.T) {
+	width := 80
+	window := terminal.NewChatWindow(io.Discard, func() (int, int, int) { return width, 1, 24 })
+	a := app{
+		out:        window,
+		chatWindow: window,
+		markdown:   newReplyRenderer(width),
+		replySize:  func() (int, int) { return width, 24 },
+		color:      true,
+	}
+	reply := "从截图看，主要不像是正文行距真的变了，更像是终端把行视觉上拆开了：左侧行号的数字连续递减，正文却在长行中间折行；有些新折出来的行从屏幕最左边开始，看上去就像正文和行号错位、间距突然变了。\n\n" +
+		"我检查了当前代码：只读浏览器会按终端宽度预先折行（`internal/terminal/transcript.go` 的 `transcriptRows`），绘制时又把每一行写到终端。当窗口缩放或者进入带滚动条的视图时，应该按当前宽度自适应重排。"
+
+	a.renderReply(reply)
+
+	for _, targetWidth := range []int{79, 60, 100, 42} {
+		// Transcript reader passes contentWidth (e.g. w-1 for scrollbar) to ChatWindow.Transcript
+		// and then runs terminal.TranscriptRows(..., contentWidth).
+		got := terminal.TranscriptRows(window.Transcript(targetWidth), targetWidth)
+		want := strings.Split(strings.TrimSuffix(a.formatReplyAt(reply, targetWidth), "\n"), "\n")
+		if len(got) != len(want) {
+			t.Fatalf("width=%d row count=%d, want %d\ngot:  %#v\nwant: %#v", targetWidth, len(got), len(want), got, want)
+		}
+		for i, row := range got {
+			plain := ansi.Strip(row)
+			if ansi.StringWidth(plain) >= targetWidth {
+				t.Fatalf("width=%d row %d exceeds budget (%d): %q", targetWidth, i, ansi.StringWidth(plain), plain)
+			}
+			if i == 0 && !strings.HasPrefix(plain, "✦ ") {
+				t.Fatalf("width=%d row 0 missing marker: %q", targetWidth, plain)
+			}
+			if i > 0 && plain != "" && !strings.HasPrefix(plain, terminal.ChatIndent) {
+				t.Fatalf("width=%d row %d missing indent: %q", targetWidth, i, plain)
+			}
+		}
+	}
+}
+
+func TestStreamingPreviewReflowsAtContentWidthWithoutOrphanLines(t *testing.T) {
+	width := 80
+	window := terminal.NewChatWindow(io.Discard, func() (int, int, int) { return width, 1, 24 })
+	window.ShowScrollbar = true
+	a := app{
+		out:        window,
+		chatWindow: window,
+		markdown:   newReplyRenderer(width),
+		replySize:  func() (int, int) { return width, 24 },
+		color:      true,
+	}
+	preview := replyPreview{
+		out:        a.out,
+		size:       a.replySize,
+		render:     a.formatReplyPreview,
+		renderAt:   a.formatReplyPreviewAt,
+		paintBlock: window.SetLiveBlock,
+		color:      true,
+		immediate:  true,
+	}
+	chunk := "标题生成入口已加入命令目录。下一步我会用当前标签的近期对话内容发起一次无工具、限制输出的请求；返回标题和预设图标后，再由弹窗里的文本输入与图标选择让用户编辑，按回车后立即生效。"
+	preview.feed(chunk)
+
+	// Simulate transcript reader width (w-1 for scrollbar, or w-4 with relative line numbers).
+	for _, contentWidth := range []int{79, 76, 52} {
+		got := terminal.TranscriptRows(window.Transcript(contentWidth), contentWidth)
+		want := previewRows(a.formatReplyPreviewAt(chunk, contentWidth), contentWidth, 24)
+		if len(got) != len(want) {
+			t.Fatalf("contentWidth=%d streaming rows=%d, want %d\ngot:  %#v\nwant: %#v", contentWidth, len(got), len(want), got, want)
+		}
+		for i, row := range got {
+			plain := ansi.Strip(row)
+			if ansi.StringWidth(plain) >= contentWidth {
+				t.Fatalf("contentWidth=%d row %d too wide (%d): %q", contentWidth, i, ansi.StringWidth(plain), plain)
+			}
+			if i == 0 && !strings.HasPrefix(plain, "✦ ") {
+				t.Fatalf("contentWidth=%d row 0 missing marker: %q", contentWidth, plain)
+			}
+			if i > 0 && !strings.HasPrefix(plain, terminal.ChatIndent) {
+				t.Fatalf("contentWidth=%d row %d missing indent: %q", contentWidth, i, plain)
 			}
 		}
 	}

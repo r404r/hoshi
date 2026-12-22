@@ -33,6 +33,7 @@ func (c *liveControls) finish() {
 	}
 	a, n := c.active, c.next
 	a.cfg.RelativeNumber = n.cfg.RelativeNumber
+	a.cfg.ShowScrollbar = n.cfg.ShowScrollbar
 	a.cfg.Thinking, a.cfg.Style, a.cfg.Harness, a.lang = n.cfg.Thinking, n.cfg.Style, n.cfg.Harness, n.lang
 }
 func (c *liveControls) handle(msg string, words []string, back func()) bool {
@@ -99,13 +100,21 @@ func (c *liveControls) handle(msg string, words []string, back func()) bool {
 	}
 	if len(words) > 1 {
 		switch cmd {
-		case "/set", "/think", "/style", "/harness", "/lang", "/tabbar":
+		case "/set", "/scrollbar", "/think", "/style", "/harness", "/lang", "/tabbar":
 			var out, errs bytes.Buffer
 			n.out = &out
 			n.printErrors = &errs
 			n.command(msg)
 			if cmd == "/set" && a.editor != nil {
 				a.editor.RelativeLineNumbers = n.cfg.RelativeNumber
+			}
+			if cmd == "/scrollbar" {
+				if a.editor != nil {
+					a.editor.HideScrollbar = !n.cfg.ShowScrollbar
+				}
+				if a.chatWindow != nil {
+					a.chatWindow.SetScrollbarVisible(n.cfg.ShowScrollbar)
+				}
 			}
 			c.changed = true
 			if errs.Len() > 0 || strings.Contains(out.String(), "Usage:") || strings.Contains(out.String(), "用法") || strings.Contains(out.String(), "使い方") {

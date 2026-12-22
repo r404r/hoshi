@@ -60,7 +60,7 @@ func TestExternalPiCommandPolicyAllowsUIAndBlocksSessionMutation(t *testing.T) {
 	a := &app{
 		cfg:         store.Settings{Theme: "default", Provider: "openai"},
 		prefs:       prefs,
-		history:     store.Store{Enabled: true, PiDir: filepath.Join(root, "owned")},
+		history:     store.Store{Root: filepath.Join(root, "history"), Enabled: true, PiDir: filepath.Join(root, "owned")},
 		session:     s,
 		out:         &out,
 		printErrors: &out,
@@ -77,30 +77,47 @@ func TestExternalPiCommandPolicyAllowsUIAndBlocksSessionMutation(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !a.command("/model replacement-model") {
-		t.Fatal("blocked model command exited")
+		t.Fatal("model command exited")
+	}
+	if a.cfg.Model != "replacement-model" {
+		t.Fatalf("default model = %q, want replacement-model", a.cfg.Model)
 	}
 	if a.session.Model == "replacement-model" {
-		t.Fatal("external Pi model was modified")
+		t.Fatal("external Pi session model was mutated")
+	}
+	if !a.command("/set relativenumber") || !a.cfg.RelativeNumber {
+		t.Fatal("relative line number setting was blocked in external Pi session")
+	}
+	out.Reset()
+	if !a.command("/compact") {
+		t.Fatal("blocked compact command exited")
+	}
+	if !strings.Contains(out.String(), "read-only") {
+		t.Fatalf("missing read-only guidance for /compact: %q", out.String())
+	}
+	out.Reset()
+	if !a.command("/name renamed") {
+		t.Fatal("blocked rename command exited")
+	}
+	if !strings.Contains(out.String(), "read-only") {
+		t.Fatalf("missing read-only guidance for /name: %q", out.String())
 	}
 	after, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if string(after) != string(before) {
-		t.Fatal("blocked command modified external Pi source")
-	}
-	if !strings.Contains(out.String(), "read-only") {
-		t.Fatalf("missing read-only guidance: %q", out.String())
+		t.Fatal("commands modified external Pi source")
 	}
 }
 
 func TestExternalPiCommandPolicyClassification(t *testing.T) {
-	for _, command := range []string{"/theme", "/clean", "/resume", "/history", "/settings", "/fork", "/quit"} {
+	for _, command := range []string{"/theme", "/clean", "/resume", "/history", "/settings", "/fork", "/tree", "/model", "/set", "/eco", "/quit"} {
 		if !externalPiCommandAllowed(command) {
 			t.Errorf("%s should be allowed", command)
 		}
 	}
-	for _, command := range []string{"/model", "/name", "/compact", "/editor", "/image"} {
+	for _, command := range []string{"/name", "/compact", "/editor", "/image"} {
 		if externalPiCommandAllowed(command) {
 			t.Errorf("%s should be blocked", command)
 		}

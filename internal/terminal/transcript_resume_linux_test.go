@@ -245,8 +245,11 @@ func TestReadOnlyComposerAfterSearch(t *testing.T) {
 	if _, err := unix.Write(master, []byte("\r")); err != nil {
 		t.Fatal(err)
 	}
-	waitForPTYSequence(t, master, "> Read-only")
-	if _, err := unix.Write(master, []byte("not sent\r\x1b qq")); err != nil {
+	if _, err := unix.Write(master, []byte("not sent")); err != nil {
+		t.Fatal(err)
+	}
+	waitForPTYSequence(t, master, "not sent")
+	if _, err := unix.Write(master, []byte("\r\x1b qq")); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -281,7 +284,10 @@ func TestReadOnlyComposerLiveRefreshAndQuit(t *testing.T) {
 	if _, err := unix.Write(master, []byte("\r")); err != nil {
 		t.Fatal(err)
 	}
-	waitForPTYSequence(t, master, "> Read-only")
+	if _, err := unix.Write(master, []byte("draft")); err != nil {
+		t.Fatal(err)
+	}
+	waitForPTYSequence(t, master, "draft")
 	updated.Store(true)
 	waitForPTYSequence(t, master, "live update arrived")
 	if _, err := unix.Write(master, []byte("\x1b qq")); err != nil {

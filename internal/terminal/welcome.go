@@ -68,7 +68,11 @@ func (e *Editor) Welcome(page WelcomePage) (byte, int, error) {
 		for i, row := range rows {
 			if w != previousWidth || len(rows) != len(previous) || row != previous[i] {
 				fmt.Fprintf(&frame, "\x1b[%d;1H\x1b[0m%s", i+1, bg)
-				writeVisibleRow(&frame, row, w, bg)
+				paletteBG := ""
+				if bg != "" {
+					paletteBG = theme.Current().Background
+				}
+				writeVisibleRow(&frame, row, w, "", paletteBG)
 			}
 		}
 		if showCursor {

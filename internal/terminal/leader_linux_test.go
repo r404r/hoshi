@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
 	"golang.org/x/sys/unix"
 )
 
@@ -51,6 +52,19 @@ func TestLeaderPTYCommands(t *testing.T) {
 				t.Fatal("menu did not execute")
 			}
 		})
+	}
+}
+
+func TestLeaderColumnsAlignKeysIconsAndDescriptions(t *testing.T) {
+	items := leaderMenu([]Completion{{Value: "/model", Label: "/model Select model"}, {Value: "/history", Label: "/history Search sessions"}}, "", "en")
+	if len(items) < 2 {
+		t.Fatalf("leader items = %#v", items)
+	}
+	for _, item := range items {
+		marker := strings.Index(item.Label, "+ ")
+		if marker >= 0 && ansi.StringWidth(item.Label[:marker]) != 9 {
+			t.Fatalf("description column is not aligned: %q", item.Label)
+		}
 	}
 }
 

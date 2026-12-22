@@ -67,13 +67,19 @@ func (a *app) loginXAI() {
 	a.line("xAI sign-in complete. Choose xAI in /model.")
 }
 func (a *app) useXAI(model string) error {
-	if err := a.prefs.UpdateRuntimePreferences(func(p *store.RuntimePreferences) error { p.Provider = chat.XAIProvider; p.XAIModel = model; return nil }); err != nil {
+	if err := a.prefs.UpdateRuntimePreferences(func(p *store.RuntimePreferences) error {
+		p.Provider, p.PiProvider, p.XAIModel = chat.XAIProvider, "", model
+		return nil
+	}); err != nil {
 		return err
 	}
 	a.cfg.Provider, a.cfg.PiProvider, a.cfg.Endpoint, a.cfg.Model = chat.XAIProvider, chat.XAIProvider, chat.XAIEndpoint, model
 	a.backend = chat.NewStoredXAI(a.cfg.StateDir, a.cfg.ResponseTimeout)
 	a.history = a.defaultHistory()
 	a.resumeDefault = nil
+	if a.session.ExternalPi || a.sessionSnapshot {
+		return nil
+	}
 	a.setActiveSession(a.history.New(a.tr("未命名", "Untitled", "無題"), model))
 	a.session.Cwd = a.cwd()
 	if a.session.Pi != nil {

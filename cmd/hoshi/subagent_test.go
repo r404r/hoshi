@@ -73,7 +73,7 @@ func TestSubagentDispatchPermissionAndIsolation(t *testing.T) {
 		if len(req.Tools) != 1 || req.Tools[0].Name != "read" {
 			t.Fatalf("child tools = %v", req.Tools)
 		}
-		for _, name := range []string{"write", "edit", "shell", "bash", "subagent", "semantic_search", "web_search", "mcp__example", "grep", "read_file"} {
+		for _, name := range []string{"write", "edit", "shell", "bash", "subagent", "web_search", "mcp__example", "grep", "read_file"} {
 			if _, err := req.ToolHandler(ctx, chat.ToolCall{Name: name, Arguments: `{}`}); err == nil {
 				t.Errorf("child accepted %s", name)
 			}

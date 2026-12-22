@@ -15,8 +15,9 @@ import (
 // A snapshot is authoritative and monotonically versioned by the host. Polling
 // retries transient failures and coalesces changes without an unbounded queue.
 type tabThemeSnapshot struct {
-	Version uint64 `json:"version"`
-	Name    string `json:"name"`
+	Version        uint64 `json:"version"`
+	Name           string `json:"name"`
+	RelativeNumber bool   `json:"relative_number"`
 }
 
 func (c *tabController) pollThemeFiles() {
@@ -65,7 +66,33 @@ func (c *tabController) writeTabTheme(w http.ResponseWriter) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(tabThemeSnapshot{c.themeVersion, c.themeName})
+	_ = json.NewEncoder(w).Encode(tabThemeSnapshot{Version: c.themeVersion, Name: c.themeName, RelativeNumber: c.relativeNumber})
+}
+
+func (c *tabController) setTabRelativeNumber(enabled bool) bool {
+	c.themeMu.Lock()
+	defer c.themeMu.Unlock()
+	if c.relativeNumber == enabled {
+		return true
+	}
+	if c.sourceApp != nil {
+		if err := c.sourceApp.prefs.UpdateRuntimePreferences(func(p *store.RuntimePreferences) error {
+			p.RelativeNumber = &enabled
+			return nil
+		}); err != nil {
+			return false
+		}
+	}
+	c.relativeNumber = enabled
+	if c.sourceApp != nil {
+		c.sourceApp.cfg.RelativeNumber = enabled
+		if c.sourceApp.editor != nil {
+			c.sourceApp.editor.RelativeLineNumbers = enabled
+		}
+		c.sourceApp.repaintFrame()
+	}
+	c.themeVersion++
+	return true
 }
 
 type tabThemeReceiver struct {
@@ -117,20 +144,28 @@ func (r *tabThemeReceiver) apply(a *app) bool {
 		return false
 	}
 	r.applied = snap.Version
+	changed := false
+	if a.cfg.RelativeNumber != snap.RelativeNumber {
+		a.cfg.RelativeNumber = snap.RelativeNumber
+		if a.editor != nil {
+			a.editor.RelativeLineNumbers = snap.RelativeNumber
+		}
+		changed = true
+	}
 	if theme.Current().Name == snap.Name {
 		a.cfg.Theme = snap.Name
-		return false
+	} else if _, ok := theme.Canonical(snap.Name); ok {
+		palette, err := theme.Resolve(snap.Name)
+		if err != nil {
+			a.problem(err)
+		} else {
+			a.cfg.Theme = snap.Name
+			theme.SetTheme(palette)
+			changed = true
+		}
 	}
-	if _, ok := theme.Canonical(snap.Name); !ok {
-		return false
+	if changed {
+		a.repaintFrame()
 	}
-	palette, err := theme.Resolve(snap.Name)
-	if err != nil {
-		a.problem(err)
-		return false
-	}
-	a.cfg.Theme = snap.Name
-	theme.SetTheme(palette)
-	a.repaintFrame()
-	return true
+	return changed
 }

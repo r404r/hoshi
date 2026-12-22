@@ -228,6 +228,29 @@ func TestTranscriptClickReceivesMouseReleaseCoordinates(t *testing.T) {
 	}
 }
 
+func TestComposerUsesRelativeNumberGutterOnlyWhenEnabled(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		gutter bool
+	}{
+		{name: "disabled"},
+		{name: "enabled", gutter: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			anchor := bottomAnchor{active: true, width: 80, height: 24, lines: 1, composer: 1}
+			s := screen{out: &out, fd: -1, composer: 1, anchor: &anchor, placeholder: "Ask a question", relativeLineNumbers: tc.gutter}
+			if err := s.redraw(prompt, nil, 0, nil); err != nil {
+				t.Fatal(err)
+			}
+			want := prompt + s.placeholder
+			if !strings.Contains(ansi.Strip(s.composerRows[0]), want) {
+				t.Fatalf("composer row = %q, want %q", ansi.Strip(s.composerRows[0]), want)
+			}
+		})
+	}
+}
+
 func TestPlaceholderUsesCompactPromptWithoutPrintingCursorGlyph(t *testing.T) {
 	_, out := withKeys(t, "")
 	s := screen{out: out, fd: -1, placeholder: "Ask a question or describe a task"}

@@ -3,6 +3,8 @@ package terminal
 import (
 	"fmt"
 	"strings"
+
+	"github.com/charmbracelet/x/ansi"
 )
 
 type leaderBinding struct{ key, name, icon string }
@@ -13,8 +15,8 @@ type leaderGroup struct {
 }
 
 var leaderShortcuts = []leaderBinding{
-	{" ", "model", "󰚩"}, {"l", "lang", "󰗊"},
-	{"n", "tabnew", "󰐕"}, {"r", "resume", "󰁯"}, {"s", "settings", "󰒓"},
+	{" ", "model", "󰚩"},
+	{"n", "tabnew", "󰐕"}, {"r", "resume", "󰁯"},
 	{"t", "thinking", "󰧑"}, {"k", "queue", "󰃭"}, {"i", "session", "󰋼"},
 	{"a", "login", "󰌆"}, {"w", "web", "󰖟"},
 }
@@ -25,6 +27,7 @@ var leaderGroups = []leaderGroup{
 		{key: "f", name: "tabfirst"}, {key: "l", name: "tablast"},
 		{key: "[", name: "tabprev"}, {key: "]", name: "tabnext"},
 		{key: "F", name: "tabfork"}, {key: "D", name: "tabdiff"},
+		{key: "a", name: "tabtitle"}, {key: "i", name: "tabicon"},
 	}},
 	{"d", "󰍜", "History & sessions", "历史与会话", "履歴と会話", []leaderBinding{
 		{key: "h", name: "history"}, {key: "n", name: "name"}, {key: "r", name: "rename"},
@@ -34,11 +37,13 @@ var leaderGroups = []leaderGroup{
 		{key: "t", name: "tree"}, {key: "f", name: "fork"}, {key: "c", name: "clone"}, {key: "o", name: "compact"},
 	}},
 	{"f", "󰒓", "Tools & services", "工具与服务", "ツールとサービス", []leaderBinding{
-		{key: "i", name: "index"}, {key: "p", name: "plugins"}, {key: "w", name: "web"}, {key: "m", name: "mcp"}, {key: "r", name: "reload"}, {key: "x", name: "xerj"},
+		{key: "i", name: "index"}, {key: "w", name: "web"}, {key: "m", name: "mcp"}, {key: "r", name: "reload"},
 	}},
-	{"u", "󰸉", "UI and options", "界面与选项", "UI とオプション", []leaderBinding{
-		{key: "t", name: "theme"}, {key: "E", name: "lang"}, {key: "f", name: "clean"},
-		{key: "c", name: "clear"}, {key: "s", name: "style"}, {key: "h", name: "harness"},
+	{"u", "󰸉", "Display", "显示与外观", "表示", []leaderBinding{
+		{key: "s", name: "settings"},
+		{key: "l", name: "lang"}, {key: "t", name: "theme"}, {key: "n", name: "set"},
+		{key: "b", name: "scrollbar"}, {key: "T", name: "tabbar"}, {key: "f", name: "clean"},
+		{key: "c", name: "clear"},
 	}},
 	{"c", "󰭹", "Conversation", "对话内容", "会話内容", []leaderBinding{
 		{key: "i", name: "image"}, {key: "e", name: "editor"}, {key: "s", name: "show"},
@@ -47,8 +52,8 @@ var leaderGroups = []leaderGroup{
 	{"h", "󰋖", "Help & updates", "帮助与更新", "ヘルプと更新", []leaderBinding{
 		{key: "k", name: "help"}, {key: "c", name: "config"}, {key: "u", name: "update"},
 	}},
-	{"q", "󰈆", "Quit & sessions", "退出与会话", "終了と会話", []leaderBinding{
-		{key: "q", name: "quit"}, {key: "r", name: "resume"},
+	{"q", "󰈆", "Exit", "退出", "終了", []leaderBinding{
+		{key: "q", name: "quit"},
 	}},
 }
 
@@ -80,6 +85,23 @@ func leaderKeyLabel(key string) string {
 	}
 }
 
+var leaderIcons = map[string]string{
+	"history": "󰋚", "name": "󰓹", "rename": "󰑕", "delete": "󰆴", "export": "󰈙",
+	"tree": "󰙅", "fork": "󰐕", "clone": "󰆧", "compact": "󰁨",
+	"index": "󰍉", "web": "󰖟", "mcp": "󰒍", "reload": "󰑓",
+	"settings": "󰒓", "lang": "󰗊", "theme": "󰏘", "set": "󰔡", "scrollbar": "󰇘", "tabbar": "󰓩", "clean": "󰃢", "clear": "󰃢",
+	"image": "󰋩", "editor": "󰏫", "show": "󰈈", "changes": "󰐕", "tokens": "󰓹",
+	"help": "󰋖", "config": "󰒓", "update": "󰚰", "quit": "󰈆", "resume": "󰁯",
+	"tabnew": "󰐕", "tabs": "󰓎", "tabclose": "󰅖", "tabfirst": "󰒮", "tablast": "󰒭", "tabprev": "󰒮", "tabnext": "󰒭", "tabfork": "󰐕", "tabdiff": "󰦓", "tabtitle": "󰓹", "tabicon": "󰏘",
+	"model": "󰚩", "thinking": "󰧑", "queue": "󰃭", "session": "󰋼", "login": "󰌆",
+}
+
+func leaderCommandIcon(name string) string { return leaderIcons[name] }
+
+func formatLeaderLabel(key, icon, description string) string {
+	return fmt.Sprintf("%3s  %s%s  %s", leaderKeyLabel(key), icon, strings.Repeat(" ", max(0, 2-ansi.StringWidth(icon))), description)
+}
+
 func leaderMenu(all []Completion, group, lang string) []Completion {
 	byName := make(map[string]Completion, len(all))
 	for _, c := range all {
@@ -94,11 +116,11 @@ func leaderMenu(all []Completion, group, lang string) []Completion {
 				if desc = strings.TrimSpace(desc); desc == "" {
 					desc = b.name
 				}
-				prefix := leaderKeyLabel(b.key) + "  "
-				if b.icon != "" {
-					prefix += b.icon + "  "
+				icon := b.icon
+				if icon == "" {
+					icon = leaderCommandIcon(b.name)
 				}
-				c.Label = prefix + desc
+				c.Label = formatLeaderLabel(b.key, icon, desc)
 				out = append(out, c)
 			}
 		}
@@ -119,14 +141,14 @@ func leaderMenu(all []Completion, group, lang string) []Completion {
 			return items(g.bindings)
 		}
 		if group == "" && len(items(g.bindings)) > 0 {
-			out = append(out, Completion{Value: g.key, Label: fmt.Sprintf("%s  %s  + %s", leaderKeyLabel(g.key), g.icon, leaderText(lang, g.en, g.zh, g.ja))})
+			out = append(out, Completion{Value: g.key, Label: formatLeaderLabel(g.key, g.icon, "+ "+leaderText(lang, g.en, g.zh, g.ja))})
 		}
 	}
 	return out
 }
 
 func leaderKey(items []Completion, text string) int {
-	prefix := leaderKeyLabel(text) + "  "
+	prefix := fmt.Sprintf("%3s  ", leaderKeyLabel(text))
 	for i, c := range items {
 		if strings.HasPrefix(c.Label, prefix) {
 			return i

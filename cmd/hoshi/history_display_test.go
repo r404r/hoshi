@@ -144,6 +144,8 @@ func TestHistoryReplayPaintsOnceAndKeepsTranscript(t *testing.T) {
 	}
 	if got := a.chatWindow.Transcript(100); !strings.Contains(got, "old-question") || !strings.Contains(got, "latest-answer") || !strings.Contains(got, "fixture.txt") {
 		t.Fatalf("restored transcript is incomplete")
+	} else if strings.Contains(got, "Transcript") {
+		t.Fatalf("restored transcript contains a redundant heading: %q", got)
 	}
 	if got := strings.Join(a.chatWindow.ScreenRows(), "\n"); !strings.Contains(got, "latest-answer") {
 		t.Fatal("restored viewport did not start at the latest reply")

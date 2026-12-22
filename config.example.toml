@@ -32,6 +32,7 @@ language = "zh"          # 界面语言：zh（简体中文）、en（英语）�
 # fullscreen = true      # 全屏界面（类似 nvim）；设为 false 或启动加 --no-fullscreen 回到旧的滚动流
 # vim_mode = false       # 开启后用 Esc 浏览当前会话
 # relative_number = true  # Vim/Neovim 风格相对行号；可用 :set norelativenumber 关闭
+# show_scrollbar = true   # 显示对话区滚动条；不影响输入框滚动条
 
 [history]
 enabled = true
@@ -40,18 +41,6 @@ enabled = true
 [images]
 max_edge = 2000
 max_bytes = 3538943
-
-# 可选：工作区检索。默认关闭，可用 /index enable 开启本机 XERJ。
-# 若填写自定义 endpoint 和 model，则改用该向量服务。
-# [index]
-# enabled = true                                    # 开启本机 XERJ 或已配置的向量服务
-# endpoint = "http://localhost:11434/v1/embeddings" # 完整 embedding URL
-# model = "nomic-embed-text"                        # 本地 Ollama 示例
-# api_key_env = "OPENAI_API_KEY"                    # 需要鉴权的云端 embedding 才填
-# top_k = 6
-# max_chars = 6000
-# max_files = 2000
-# max_file_bytes = 262144
 
 # 可选：联网搜索。默认根据环境变量自动启用：
 # TAVILY_API_KEY -> provider=tavily；BRAVE_API_KEY -> provider=brave。

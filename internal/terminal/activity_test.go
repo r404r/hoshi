@@ -16,7 +16,7 @@ func TestCompactMiddle(t *testing.T) {
 	v.PutActivity(nil, Activity{Title: title, Command: true, Body: "output"})
 	for w := 24; w <= 80; w++ {
 		s := v.Transcript(w)
-		if strings.Contains(s, "\n") || ansi.StringWidth(s) >= w || !strings.HasPrefix(s, " Warning: $") || !strings.Contains(s, " … ") || !strings.HasSuffix(s, "9ms") {
+		if strings.Contains(s, "\n") || ansi.StringWidth(s) >= w || !strings.HasPrefix(s, ChatIndent+" Warning:") || !strings.Contains(s, " … ") || !strings.HasSuffix(s, "9ms") {
 			t.Fatalf("%d: %q", w, s)
 		}
 	}

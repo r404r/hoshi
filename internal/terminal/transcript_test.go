@@ -20,6 +20,19 @@ func loadBrowserPolicy(t *testing.T) *BrowserPolicy {
 	return &policy
 }
 
+func TestReadOnlyComposerLineMutedAndTruncated(t *testing.T) {
+	for _, prefix := range []string{"  ", "> "} {
+		plain := readOnlyComposerLine(prefix, "只读历史（非实时）", 12, false)
+		colored := readOnlyComposerLine(prefix, "只读历史（非实时）", 12, true)
+		if ansi.StringWidth(plain) > 11 || ansi.Strip(colored) != plain {
+			t.Fatalf("unexpected composer lines: plain=%q colored=%q", plain, colored)
+		}
+		if !strings.HasPrefix(colored, "\x1b["+theme.Current().Muted+"m") || !strings.HasSuffix(colored, "\x1b[39m") {
+			t.Fatalf("composer should use muted theme color: %q", colored)
+		}
+	}
+}
+
 func TestLeaderGroupsAndKeys(t *testing.T) {
 	items := []Completion{{Value: "/model ", Label: "/model       Select model"}, {Value: "/quit ", Label: "/quit Quit"}}
 	groups := leaderMenu(items, "", "en")
@@ -418,7 +431,7 @@ func TestReaderOnlyPaintsReservedBody(t *testing.T) {
 	if !strings.Contains(frame, "\x1b[24;1H -- READ -- ") {
 		t.Fatal("reading mode badge missing from bottom left")
 	}
-	if !strings.Contains(frame, "\x1b[2;1H\x1b[0mone") {
+	if !strings.Contains(frame, "\x1b[2;1H\x1b[0m"+themeBackgroundSeq()+"one") {
 		t.Fatalf("reader did not paint in reserved body: %q", frame)
 	}
 }
@@ -681,10 +694,47 @@ func TestRelativeNumberGutterRendersNeovimStyleDistanceAndCurrentLine(t *testing
 	if err := ed.browseTranscript(-1); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"2 one", "1 two", "0 three"} {
+	for _, want := range []string{"2 one", "1 two", "3 three"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing relative gutter row %q in %q", want, out.String())
 		}
+	}
+}
+
+func TestReaderGutterStableAcross99And100(t *testing.T) {
+	ed, out := withKeys(t, "kq")
+	ed.InAltScreen = true
+	ed.ModalEditing = true
+	ed.RelativeLineNumbers = true
+	ed.BrowserPolicy = loadBrowserPolicy(t)
+	var lines []string
+	for i := 1; i <= 100; i++ {
+		lines = append(lines, fmt.Sprintf("line %03d", i))
+	}
+	ed.Transcript = func(int) string { return strings.Join(lines, "\n") }
+	if err := ed.browseTranscript(-1); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"100 line 100", " 99 line 099", "  1 line 100"} {
+		if !strings.Contains(ansi.Strip(out.String()), want) {
+			t.Errorf("missing %q in output", want)
+		}
+	}
+}
+
+func TestRelativeLineNumbersStartAtOneAndFillWithTildes(t *testing.T) {
+	ed, out := withKeys(t, "q")
+	ed.InAltScreen = true
+	ed.ModalEditing = true
+	ed.RelativeLineNumbers = true
+	ed.BrowserPolicy = loadBrowserPolicy(t)
+	ed.Transcript = func(int) string { return "new session" }
+	if err := ed.browseTranscript(-1); err != nil {
+		t.Fatal(err)
+	}
+	plain := ansi.Strip(out.String())
+	if !strings.Contains(plain, " ~ ") {
+		t.Fatalf("blank row marker should be in the line-number gutter: %q", plain)
 	}
 }
 
@@ -717,6 +767,21 @@ func TestReaderKeepsExistingAlternateScreen(t *testing.T) {
 	}
 }
 
+func TestPlainTranscriptScrollPaintsBeforeClear(t *testing.T) {
+	ed, out := withKeys(t, "Kq")
+	ed.Color = false
+	ed.HideScrollbar = true
+	ed.BrowserPolicy = loadBrowserPolicy(t)
+	ed.Transcript = func(int) string { return "wide 界\n" + strings.Repeat("short\n", 30) }
+	if err := ed.browseTranscript(-1); err != nil {
+		t.Fatal(err)
+	}
+	frame := out.String()
+	if !strings.Contains(frame, "\x1b7wide 界\x1b8\x1b[7C\x1b[K") || strings.Contains(frame, "\x1b[1;1H\x1b[2K") || !strings.Contains(frame, "\x1b[?2026h") {
+		t.Fatalf("plain scrolling frame did not paint before clearing: %q", frame)
+	}
+}
+
 func TestTranscriptPreservesStylesAndFooter(t *testing.T) {
 	const styled = "\x1b[38;5;221m中文标题\x1b[0m"
 	rows := transcriptRows(styled, 4)
@@ -732,7 +797,7 @@ func TestTranscriptPreservesStylesAndFooter(t *testing.T) {
 		t.Fatal(err)
 	}
 	frame := out.String()
-	if !strings.Contains(frame, styled) || strings.Count(frame, "\x1b[24;1H\x1b[2KModel and usage") != 1 || strings.Contains(frame, "\x1b[7m") ||
+	if !strings.Contains(frame, styled) || strings.Count(frame, "\x1b[24;1H\x1b7Model and usage\x1b8\x1b[15C\x1b[K") != 1 || strings.Contains(frame, "\x1b[7m") ||
 		strings.Contains(frame, "‹ ") || strings.Contains(frame, "\x1b[?1049lq") ||
 		!strings.HasPrefix(frame, "\x1b[?25l\x1b[?1049h\x1b[?25l") ||
 		strings.Contains(frame, "\x1b[2J") ||

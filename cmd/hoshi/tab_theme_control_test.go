@@ -10,8 +10,35 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iamcheyan/hoshi/internal/store"
+	"github.com/iamcheyan/hoshi/internal/terminal"
 	"github.com/iamcheyan/hoshi/internal/theme"
 )
+
+func TestTabRelativeNumberPersistsAndAppearsInSnapshot(t *testing.T) {
+	prefs := store.Store{Root: t.TempDir(), Enabled: true}
+	c := &tabController{
+		sourceApp:    &app{prefs: prefs},
+		themeVersion: 1,
+		themeName:    "default",
+	}
+	if !c.setTabRelativeNumber(true) {
+		t.Fatal("failed to persist relative-number setting")
+	}
+	response := httptest.NewRecorder()
+	c.writeTabTheme(response)
+	var snapshot tabThemeSnapshot
+	if err := json.Unmarshal(response.Body.Bytes(), &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if !snapshot.RelativeNumber || snapshot.Version != 2 {
+		t.Fatalf("snapshot=%+v, want relative numbers enabled at version 2", snapshot)
+	}
+	saved, err := prefs.RuntimePreferences()
+	if err != nil || saved.RelativeNumber == nil || !*saved.RelativeNumber {
+		t.Fatalf("persisted relative-number preference=%+v, err=%v", saved.RelativeNumber, err)
+	}
+}
 
 func TestTabThemeControlRetriesAndNeverRebroadcasts(t *testing.T) {
 	old := theme.Current()
@@ -34,7 +61,7 @@ func TestTabThemeControlRetriesAndNeverRebroadcasts(t *testing.T) {
 		if version.Load() == 3 {
 			name = "default"
 		}
-		_ = json.NewEncoder(w).Encode(tabThemeSnapshot{version.Load(), name})
+		_ = json.NewEncoder(w).Encode(tabThemeSnapshot{Version: version.Load(), Name: name, RelativeNumber: version.Load() == 2})
 	}))
 	defer server.Close()
 	t.Setenv("HOSHI_TAB_ENDPOINT", strings.TrimPrefix(server.URL, "http://"))
@@ -43,22 +70,22 @@ func TestTabThemeControlRetriesAndNeverRebroadcasts(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	r := startTabThemeReceiver(ctx)
-	a := &app{}
-	apply := func(want string) {
+	a := &app{editor: &terminal.Editor{}}
+	apply := func(want string, relative bool) {
 		t.Helper()
 		until := time.Now().Add(3 * time.Second)
 		for time.Now().Before(until) {
 			r.apply(a)
-			if theme.Current().Name == want && a.cfg.Theme == want {
+			if theme.Current().Name == want && a.cfg.Theme == want && a.cfg.RelativeNumber == relative && a.editor.RelativeLineNumbers == relative {
 				return
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
 		t.Fatalf("theme not updated to %s", want)
 	}
-	apply("blue")
+	apply("blue", true)
 	version.Store(3)
-	apply("default")
+	apply("default", false)
 	if calls.Load() < 3 {
 		t.Fatalf("polls = %d", calls.Load())
 	}

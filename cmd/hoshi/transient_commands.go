@@ -15,7 +15,7 @@ func transientUICommand(input string) bool {
 	root := strings.ToLower(fields[0])
 	root = strings.TrimSuffix(root, "@")
 	switch root {
-	case "/eco", "/think", "/harness", "/settings", "/model", "/thinking", "/export", "/copy", "/session", "/hotkeys", "/new", "/resume", "/delete", "/plugins", "/web", "/update", "/clear", "/history", "/search", "/show", "/tokens", "/config", "/help", "/?", "/quit", "/q", "/theme":
+	case "/eco", "/think", "/harness", "/settings", "/model", "/thinking", "/export", "/copy", "/session", "/hotkeys", "/new", "/resume", "/delete", "/web", "/update", "/clear", "/history", "/search", "/show", "/tokens", "/config", "/help", "/?", "/quit", "/q", "/theme":
 		return true
 	case "/name":
 		return len(fields) == 1
@@ -23,10 +23,6 @@ func transientUICommand(input string) bool {
 		return len(fields) == 1 || len(fields) == 2 && (fields[1] == "brief" || fields[1] == "normal" || fields[1] == "detailed" || fields[1] == "chat-only")
 	case "/lang":
 		return len(fields) == 1 || len(fields) == 2 && (fields[1] == "zh" || fields[1] == "en" || fields[1] == "ja")
-	case "/xerj":
-		return len(fields) == 1
-	case "/index":
-		return len(fields) == 1 || len(fields) == 2 && (fields[1] == "enable" || fields[1] == "disable" || fields[1] == "status" || fields[1] == "build" || fields[1] == "clear")
 	case "/rename":
 		return len(fields) == 1 || len(fields) == 2
 	default:

@@ -39,3 +39,17 @@ func TestComposerSelectionCopiesExpandedAttachments(t *testing.T) {
 		t.Fatalf("copied %q", copied)
 	}
 }
+
+func TestCopyTextUsesCompleteValueAndOSC52(t *testing.T) {
+	ed, out := withKeys(t, "")
+	value := "/a/very/long/path/会话/turns.jsonl"
+	var copied string
+	ed.TranscriptCopy = func(s string) error { copied = s; return nil }
+	ed.CopyText(value)
+	if copied != value {
+		t.Fatalf("copied %q, want %q", copied, value)
+	}
+	if !strings.Contains(out.String(), "\x1b]52;c;"+base64.StdEncoding.EncodeToString([]byte(value))) {
+		t.Fatal("OSC 52 did not contain the full value")
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"log"
 	"maps"
 	"math"
 	"net"
@@ -143,6 +144,7 @@ func (b *Bedrock) getClient(ctx context.Context) (converseStream, error) {
 		if err != nil {
 			return nil, err
 		}
+		b.region = c.Options().Region
 		b.client = func(ctx context.Context, input *bedrockruntime.ConverseStreamInput) (*bedrockruntime.ConverseStreamEventStream, error) {
 			out, err := c.ConverseStream(ctx, input)
 			if err != nil || out == nil {
@@ -341,10 +343,12 @@ func (b *Bedrock) sendOnce(ctx context.Context, req Request, onText func(string)
 	}
 	call, err := b.getClient(ctx)
 	if err != nil {
+		logBedrockDiagnostic(err, "client_init", b.region, aws.ToString(input.ModelId))
 		return fail(bedrockError(err, len(req.Images) > 0))
 	}
 	stream, err := call(ctx, input)
 	if err != nil {
+		logBedrockDiagnostic(err, "converse_stream", b.region, aws.ToString(input.ModelId))
 		return fail(bedrockError(err, len(req.Images) > 0))
 	}
 	if stream == nil || stream.Reader == nil {
@@ -364,6 +368,7 @@ func (b *Bedrock) sendOnce(ctx context.Context, req Request, onText func(string)
 		case event, ok := <-events:
 			if !ok {
 				if err := stream.Err(); err != nil {
+					logBedrockDiagnostic(err, "stream_read", b.region, aws.ToString(input.ModelId))
 					return fail(bedrockError(err, len(req.Images) > 0))
 				}
 				if reason == types.StopReasonToolUse && toolsEnabled && len(reply.toolOrder) > 0 {
@@ -468,6 +473,30 @@ func bedrockStop(reason types.StopReason) (string, error) {
 	default:
 		return "error", errBedrockIncomplete
 	}
+}
+
+func logBedrockDiagnostic(err error, phase, region, model string) {
+	var api smithy.APIError
+	if !errors.As(err, &api) || !strings.EqualFold(api.ErrorCode(), "ValidationException") {
+		return
+	}
+	message := strings.TrimSpace(api.ErrorMessage())
+	if message == "" {
+		message = strings.TrimSpace(err.Error())
+	}
+	status, requestID := 0, ""
+	var responseErr *smithyhttp.ResponseError
+	if errors.As(err, &responseErr) && responseErr.HTTPResponse() != nil && responseErr.HTTPResponse().Response != nil {
+		status = responseErr.HTTPStatusCode()
+		header := responseErr.HTTPResponse().Header
+		requestID = header.Get("x-amzn-requestid")
+		if requestID == "" {
+			requestID = header.Get("x-amz-request-id")
+		}
+	}
+	// Log only the service diagnostic and routing identifiers, never request text,
+	// images, credentials, or the full ConverseStream input.
+	log.Printf("Bedrock ValidationException (phase=%q model=%q region=%q status=%d request_id=%q): %s", phase, model, region, status, requestID, message)
 }
 
 var errAWSNoCredentials = errors.New("no usable AWS credentials; check your credential configuration or run aws sso login for SSO")

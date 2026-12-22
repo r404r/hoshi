@@ -33,7 +33,7 @@ type Settings struct {
 	Provider, Endpoint, Region, Profile, Model, Language, Style, Harness, Theme, System, StateDir, ConversationDir string
 	MaxInput, MaxOutput, MaxEdge, MaxBytes                                                                         int
 	Stream, History, SaveImages, Tools, ReadOutside, Eco                                                           bool
-	VimMode, RelativeNumber, Fullscreen                                                                            bool
+	VimMode, RelativeNumber, ShowScrollbar, Fullscreen                                                             bool
 	WebEnabled, WebPiSessions                                                                                      bool
 	WebAddr                                                                                                        string
 	ProviderConfigured, MaxOutputConfigured                                                                        bool
@@ -47,7 +47,6 @@ type Settings struct {
 	PiRun                                                                                                          PiRunSettings
 	Thinking                                                                                                       chat.Thinking
 	ResponseTimeout                                                                                                time.Duration
-	Index                                                                                                          IndexSettings
 	Search                                                                                                         SearchSettings
 }
 
@@ -58,14 +57,6 @@ type SearchSettings struct {
 	Provider, Endpoint, APIKeyEnv string
 	MaxResults                    int
 	Timeout                       time.Duration
-}
-
-// IndexSettings configures workspace retrieval. An empty Endpoint and Model
-// select the managed local XERJ backend.
-type IndexSettings struct {
-	Enabled                                bool
-	Endpoint, Model, APIKeyEnv             string
-	TopK, MaxChars, MaxFiles, MaxFileBytes int
 }
 
 type ModelInfo struct {
@@ -149,10 +140,6 @@ func (s Settings) ModelContextWindow(id string) int {
 
 func canonicalEndpoint(value string) (string, error) {
 	return canonicalServiceURL(value, "/chat/completions", "endpoint must be a full /chat/completions URL without credentials, query, or fragment; HTTP is allowed only on loopback")
-}
-
-func canonicalEmbeddingEndpoint(value string) (string, error) {
-	return canonicalServiceURL(value, "/embeddings", "index.endpoint must be a full /embeddings URL without credentials, query, or fragment; HTTP is allowed only on loopback")
 }
 
 func canonicalSearchEndpoint(value string) (string, error) {
@@ -318,11 +305,13 @@ func Load(o Options) (Settings, error) {
 	if err != nil {
 		return empty, err
 	}
+	var savedPiProvider string
 	if baseline.History {
 		prefs, err := (Store{Root: baseline.StateDir, Enabled: true}).RuntimePreferences()
 		if err != nil {
 			return empty, err
 		}
+		savedPiProvider = prefs.PiProvider
 		applyRuntimePreferences(raw, prefs)
 	}
 	configured, err := parseConfig(raw, o)
@@ -330,6 +319,9 @@ func Load(o Options) (Settings, error) {
 	configured.PiDefaultToolsSet = shared.DefaultToolsSet
 	configured.PiModelConfigured = modelDefaults.Model != "" && (o.Provider == "" || strings.EqualFold(o.Provider, modelDefaults.Provider))
 	configured.PiProvider = modelDefaults.Provider
+	if o.Provider == "" && o.Endpoint == "" && savedPiProvider != "" {
+		configured.PiProvider = savedPiProvider
+	}
 	if o.Provider != "" {
 		configured.PiProvider = o.Provider
 	}
@@ -581,7 +573,6 @@ func parseConfig(raw map[string]any, o Options) (Settings, error) {
 	codex := table("codex", "model_id")
 	xai := table("xai", "model_id")
 	conversation := table("chat", "provider", "max_input_tokens", "max_output_tokens", "system_prompt", "thinking", "tools", "read_outside", "eco", "style", "harness", "steering_mode", "follow_up_mode")
-	index := table("index", "enabled", "endpoint", "model", "api_key_env", "top_k", "max_chars", "max_files", "max_file_bytes")
 	search := table("search", "enabled", "provider", "endpoint", "api_key_env", "max_results", "timeout")
 	s.Thinking = chat.Thinking(r.text(prefer(o.Thinking, fallback(conversation, "thinking", "off")), "chat.thinking", true))
 	if !s.Thinking.Valid() {
@@ -589,7 +580,7 @@ func parseConfig(raw map[string]any, o Options) (Settings, error) {
 	}
 	history := table("history", "enabled", "save_images")
 	images := table("images", "max_edge", "max_bytes")
-	ui := table("ui", "language", "vim_mode", "theme", "fullscreen", "relative_number")
+	ui := table("ui", "language", "vim_mode", "theme", "fullscreen", "relative_number", "show_scrollbar")
 	web := table("web", "enabled", "address", "pi_sessions")
 	s.Models = make(map[string]ModelInfo)
 	seen := make(map[string]bool)
@@ -633,6 +624,7 @@ func parseConfig(raw map[string]any, o Options) (Settings, error) {
 	s.Language = r.text(fallback(ui, "language", "zh"), "ui.language", true)
 	s.VimMode = r.boolean(fallback(ui, "vim_mode", false), "ui.vim_mode")
 	s.RelativeNumber = r.boolean(fallback(ui, "relative_number", true), "ui.relative_number")
+	s.ShowScrollbar = r.boolean(fallback(ui, "show_scrollbar", true), "ui.show_scrollbar")
 	s.Fullscreen = r.boolean(fallback(ui, "fullscreen", true), "ui.fullscreen")
 	if o.Fullscreen != nil {
 		s.Fullscreen = *o.Fullscreen
@@ -761,35 +753,6 @@ func parseConfig(raw map[string]any, o Options) (Settings, error) {
 	}
 	s.MaxEdge = r.integer(fallback(images, "max_edge", int64(2000)), 64, 8000, "images.max_edge")
 	s.MaxBytes = r.integer(fallback(images, "max_bytes", int64(3538943)), 1024, 3750000, "images.max_bytes")
-	if rawEndpoint := r.text(fallback(index, "endpoint", ""), "index.endpoint", false); rawEndpoint != "" {
-		s.Index.Endpoint, err = canonicalEmbeddingEndpoint(rawEndpoint)
-		if err != nil {
-			r.reject("index.endpoint", err.Error())
-		}
-	}
-	s.Index.Model = r.text(fallback(index, "model", ""), "index.model", false)
-	if s.Index.Model != "" && !validModel(s.Index.Model) {
-		r.reject("index.model", "invalid embedding model name")
-	}
-	// Configuring both endpoint and model enables the index unless disabled
-	// explicitly. Enabling with neither selects the managed local backend.
-	_, enabledSet := index["enabled"]
-	enabledByDefault := !enabledSet && s.Index.Endpoint != "" && s.Index.Model != ""
-	s.Index.Enabled = r.boolean(fallback(index, "enabled", enabledByDefault), "index.enabled")
-	if s.Index.Model != "" && s.Index.Endpoint == "" {
-		r.reject("index.endpoint", "required with a custom embedding backend")
-	}
-	if s.Index.Endpoint != "" && s.Index.Model == "" {
-		r.reject("index.model", "required with a custom embedding backend")
-	}
-	s.Index.APIKeyEnv = r.text(fallback(index, "api_key_env", ""), "index.api_key_env", false)
-	if s.Index.APIKeyEnv != "" && !envNameRE.MatchString(s.Index.APIKeyEnv) {
-		r.reject("index.api_key_env", "expected an environment variable name")
-	}
-	s.Index.TopK = r.integer(fallback(index, "top_k", int64(6)), 1, 20, "index.top_k")
-	s.Index.MaxChars = r.integer(fallback(index, "max_chars", int64(6000)), 1000, 40000, "index.max_chars")
-	s.Index.MaxFiles = r.integer(fallback(index, "max_files", int64(2000)), 1, 20000, "index.max_files")
-	s.Index.MaxFileBytes = r.integer(fallback(index, "max_file_bytes", int64(262144)), 1024, 16777216, "index.max_file_bytes")
 	s.Search.Provider = strings.ToLower(strings.TrimSpace(r.text(fallback(search, "provider", ""), "search.provider", false)))
 	if s.Search.Provider == "" {
 		if os.Getenv("TAVILY_API_KEY") != "" {

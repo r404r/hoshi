@@ -515,7 +515,6 @@ func TestFormatToolCallSummary(t *testing.T) {
 		{chat.ToolCall{Name: "find", Arguments: `{"pattern":"*.go","path":"cmd"}`}, "find *.go in cmd"},
 		{chat.ToolCall{Name: "grep", Arguments: `{"pattern":"SupportsTools","path":"internal","glob":"*.go"}`}, `grep "SupportsTools" internal (*.go)`},
 		{chat.ToolCall{Name: "read", Arguments: `{"path":"README.md","offset":10,"limit":20}`}, "read README.md:10-29"},
-		{chat.ToolCall{Name: "semantic_search", Arguments: `{"query":"vim session"}`}, `XERJ "vim session"`},
 	}
 	for _, tc := range cases {
 		if got := formatToolCallSummary(tc.call); got != tc.want {
@@ -782,10 +781,6 @@ func TestCompactContextAndTailPreviewAndToolResultLine(t *testing.T) {
 	if !strings.Contains(styled, "\x1b[32m✓\x1b[0m") || !strings.Contains(styled, "\x1b[36mread\x1b[0m") {
 		t.Fatalf("unexpected styled tool line: %q", styled)
 	}
-	xerjLine := formatToolResultStyled(chat.ToolCall{Name: "semantic_search", Arguments: `{"query":"vim"}`}, 3_000_000, chat.ToolOutput{Text: "a\n"}, nil, true)
-	if !strings.Contains(xerjLine, "\x1b[35m✶\x1b[0m") || !strings.Contains(xerjLine, "\x1b[35mXERJ\x1b[0m") {
-		t.Fatalf("unexpected XERJ tool line: %q", xerjLine)
-	}
 }
 
 func TestDiscoverProjectContextHotkeysAndWelcomeBanner(t *testing.T) {
@@ -837,7 +832,7 @@ func TestDiscoverProjectContextHotkeysAndWelcomeBanner(t *testing.T) {
 		t.Fatal("/help should keep session running")
 	}
 	helpOut := out.String()
-	if !strings.Contains(helpOut, "/model") || strings.Contains(helpOut, "/tools") || !strings.Contains(helpOut, "/index") || !strings.Contains(helpOut, "/update") || strings.Contains(helpOut, "Ctrl+O") || !strings.Contains(helpOut, "Ctrl+W") {
+	if !strings.Contains(helpOut, "/model") || strings.Contains(helpOut, "/tools") || !strings.Contains(helpOut, "/update") || strings.Contains(helpOut, "Ctrl+O") || !strings.Contains(helpOut, "Ctrl+W") {
 		t.Fatalf("unexpected /help output: %q", helpOut)
 	}
 	out.Reset()
@@ -986,7 +981,6 @@ func TestChatOnlyStylePausesToolsAndPersists(t *testing.T) {
 	}
 	cfg.Tools = true
 	cfg.System = "Custom system instructions."
-	cfg.Index.Enabled = true
 	cfg.Search.Enabled = true
 	backend := &toolCapableTestBackend{}
 	var out bytes.Buffer

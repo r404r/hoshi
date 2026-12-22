@@ -69,7 +69,7 @@ hoshi --name "読書ノート" @notes.md "第3章を要約して"
 | **ストリーミング Markdown** | 生成しながら整形、履歴は元のフォーマットを保持 |
 | **閲覧モード** | NORMAL で Vim スタイルの会話閲覧（`h/j/k/l`、`g/G`） |
 | **タスクキュー** | 生成中も入力を継続でき、キュー内のメッセージはツール境界で自動挿入（割り込み / 後続のタイミング） |
-| **プラグインシステム** | JSON manifest、`xerj` を提供 |
+| **プラグインシステム** | JSON manifest プラグイン |
 | **セッション永続化** | Pi v3 JSONL、ブランチ・fork・`/history` 検索と復元 |
 | **Web チャット** | `Space w` または `/web start` でローカルのバックグラウンドサービスを起動。`/web status` でアドレスを確認し、`/web stop` で停止。全ワークスペースの会話を一覧に表示し、開くと所属ディレクトリを確認できます。ツールは使用しません。 |
 | **プロバイダー自動検出** | 環境変数の API Key を自動認識、モデルリストを並行取得 |
@@ -104,7 +104,6 @@ hoshi --name "読書ノート" @notes.md "第3章を要約して"
 | `/tabnew` · `/tabfork [タスク]` · `/tabs` · `/tabclose` · `/tabdiff` | タブモード：新規タブ · 分岐（任意タスク指定可）· タブ一覧 · 非表示 · タブ差分表示 |
 | `/compact [force]` | 会話履歴を要約。全履歴が保持される場合は [force](docs/configuration.md#context-compaction) で保持範囲を縮小 |
 | `/tokens` · `/changes` | トークン使用量 · 今ターンファイル変更 |
-| `/index` | ワークスペース検索（XERJ） |
 | `/export` · `/update` · `/lang` | エクスポート · アップデート · 言語 |
 | `:theme` · `Space u t` | 組み込みテーマ、カスタム JSON テーマ、インストール済みの Neovim テーマを選択 |
 
@@ -169,7 +168,6 @@ JSON テーマの利用に Neovim は不要です。使用中のテーマや親�
 |-------------|------|
 | [設定リファレンス](docs/configuration.md) | 全設定項目の説明 |
 | [ツールモード](docs/harness.md) | セキュリティ境界と権限 |
-| [プラグインシステム](docs/plugins.md) | インストール・パッケージ・管理 |
 | [ターミナル交互](docs/terminal-interaction.md) | 交互仕様・タブホスト・タスクキュー |
 | [ツール活動表示](docs/tool-activity-design.md) | 出力と展開ルール |
 | [セッション互換性](docs/session-compatibility.md) | Pi JSONL 互換 |

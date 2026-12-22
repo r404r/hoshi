@@ -11,7 +11,7 @@ import (
 )
 
 // infoPopup renders only explicit read-only forms. Leave interactive commands
-// (including bare /web and /index) to the normal command dispatcher.
+// (including bare /web) to the normal command dispatcher.
 func (a *app) infoPopup(msg string) (title string, items []terminal.Choice) {
 	words, err := splitCommandWords(msg)
 	if err != nil || len(words) == 0 || len(words) > 2 {
@@ -20,7 +20,7 @@ func (a *app) infoPopup(msg string) (title string, items []terminal.Choice) {
 	title = strings.ToLower(words[0])
 	if len(words) == 2 {
 		switch title {
-		case "/web", "/index":
+		case "/web":
 			if words[1] != "status" {
 				return "", nil
 			}
@@ -34,7 +34,7 @@ func (a *app) infoPopup(msg string) (title string, items []terminal.Choice) {
 		title += " " + words[1]
 	}
 
-	// Keep locks, index cache, terminal and output entirely separate from the live app.
+	// Keep locks, terminal and output entirely separate from the live app.
 	var out strings.Builder
 	view := &app{cfg: a.cfg, history: a.history, session: a.session, lang: a.lang, backend: a.backend, out: &out, printErrors: &out}
 	switch title {
@@ -53,8 +53,6 @@ func (a *app) infoPopup(msg string) (title string, items []terminal.Choice) {
 		view.queueCommand(nil)
 	case "/web status":
 		view.line(view.webServiceStatus())
-	case "/index status":
-		view.showIndex()
 	case "/changes":
 		view.showChanges()
 	case "/mcp", "/mcp list":

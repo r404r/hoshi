@@ -12,7 +12,7 @@ Interactive chat starts in NORMAL. Press Enter or `i` to enter INSERT; press Esc
 
 ## Settings, models and sessions
 
-Space in NORMAL opens the same command menu on ordinary and blank tabs; unavailable commands remain in place, marked gray and `×`, and cannot be selected. Press Space again (`Space Space`) to open the model picker, `Space u t` for the theme picker, or `Space Tab` for tab actions. Slash commands can still be typed in INSERT. Settings, models, sessions and their submenus use the same temporary floating card above the composer. Type to filter; the selected item's details wrap within the card. The active theme styles the card and the current choice is marked. Each submenu pins a Back entry at the top. Select it or press Escape to return one level; backing out of a top-level command picker can reopen the Space menu. Menus are not part of conversation history or exports; a completed action reports its result in the terminal.
+Space in NORMAL opens the same command menu on ordinary and blank tabs; unavailable commands remain in place, marked gray and `×`, and cannot be selected. Press Space again (`Space Space`) to open the model picker, or `Space u` for all UI options: language, theme, relative line numbers, transcript scrollbar, tab bar, clean mode, and application settings. `Space Tab` opens tab actions. Slash commands can still be typed in INSERT. Settings, models, sessions and their submenus use the same temporary floating card above the composer. Type to filter; the selected item's details wrap within the card. The active theme styles the card and the current choice is marked. Each submenu pins a Back entry at the top. Select it or press Escape to return one level; backing out of a top-level command picker can reopen the Space menu. Menus are not part of conversation history or exports; a completed action reports its result in the terminal.
 
 In the model picker, type a model or provider name in the search field. Press Ctrl+F on a highlighted model to toggle its favorite; ★ marks favorites. Favorites sort first without changing the filter. Favorites are shared across workspaces and persist when runtime preferences are enabled; otherwise they last for the current process.
 
@@ -32,9 +32,6 @@ Press Enter to steer after the current assistant response and tool batch, or Alt
 
 Confirmations are ordinary transcript rows, not modal dialogs. State the action and its consequence before accepting input. `y` explicitly approves; `n`, Enter, Escape, Ctrl+C, or Ctrl+D cancels. For destructive or security-sensitive actions, default to cancel and do not make approval persist beyond the operation.
 
-## Plugins
-
-The plugin flow first shows each plugin's purpose and installed/enabled state. Selecting a plugin opens its specific actions (install and enable, enable, disable, remove, or return) as another inline list. Explain that plugins run with the current user's permissions where relevant. Ask for an inline confirmation before downloading/enabling or removing a plugin; installing a package must not silently activate it unless the user explicitly chose “install and enable.” Update and retain the visible status after the operation.
 
 ## Tab host
 

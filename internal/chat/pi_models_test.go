@@ -69,3 +69,65 @@ func TestPiUnsupportedProtocolDoesNotSend(t *testing.T) {
 		t.Fatal("unsupported protocol accepted")
 	}
 }
+
+func TestPiModelAuthHeaderModelHeadersAndBuiltInFallback(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("PI_CODING_AGENT_DIR", filepath.Join(home, ".pi", "agent"))
+	t.Setenv("OPENAI_API_KEY", "env-openai-key")
+	t.Setenv("RELAY_KEY", "relay-secret")
+	hoshiDir := filepath.Join(home, ".config", "hoshi")
+	if err := os.MkdirAll(hoshiDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	raw := `{
+		"providers": {
+			"relay": {
+				"api": "anthropic-messages",
+				"baseUrl": "http://127.0.0.1:19000/v1",
+				"apiKey": "$RELAY_KEY",
+				"authHeader": true,
+				"headers": {"X-Shared": "provider", "X-Override": "old"},
+				"models": [{"id": "claude-relay", "headers": {"X-Override": "new", "X-Model": "yes"}}]
+			},
+			"openai": {
+				"models": [{"id": "gpt-custom"}]
+			}
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(hoshiDir, "models.json"), []byte(raw), 0600); err != nil {
+		t.Fatal(err)
+	}
+	models, err := LoadPiModels()
+	if err != nil {
+		t.Fatal(err)
+	}
+	byKey := map[string]PiModel{}
+	for _, m := range models {
+		byKey[m.Provider+"/"+m.ID] = m
+	}
+	relay, ok := byKey["relay/claude-relay"]
+	if !ok {
+		t.Fatalf("missing relay model: %+v", models)
+	}
+	b, err := NewPiModelBackend(relay, false, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantAuth := "Bearer " + os.Getenv("RELAY_KEY")
+	if !b.anthropic || b.piHeaders["Authorization"] != wantAuth || b.piHeaders["X-Shared"] != "provider" || b.piHeaders["X-Override"] != "new" || b.piHeaders["X-Model"] != "yes" {
+		t.Fatalf("unexpected relay backend configuration: anthropic=%v", b.anthropic)
+	}
+	oai, ok := byKey["openai/gpt-custom"]
+	if !ok || oai.API != "openai-completions" || oai.Endpoint != "https://api.openai.com/v1/chat/completions" {
+		t.Fatalf("built-in provider defaults not inherited: %+v", oai)
+	}
+	ob, err := NewPiModelBackend(oai, false, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ob.apiKey != "env-openai-key" {
+		t.Fatalf("built-in env apiKey was wiped: %q", ob.apiKey)
+	}
+}

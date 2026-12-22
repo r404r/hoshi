@@ -37,6 +37,8 @@ type tabEvent struct {
 	Path       string            `json:"path,omitempty"`
 	Leaf       string            `json:"leaf,omitempty"`
 	Status     string            `json:"status,omitempty"`
+	Icon       string            `json:"icon,omitempty"`
+	Title      string            `json:"title,omitempty"`
 	Checkpoint bool              `json:"checkpoint,omitempty"`
 }
 
@@ -46,6 +48,7 @@ type tabController struct {
 	themeFiles     *theme.Watcher
 	themeVersion   uint64
 	themeName      string
+	relativeNumber bool
 	workers        sync.WaitGroup
 	closing        bool
 	state          *tabstate.Store
@@ -145,7 +148,7 @@ func (c *tabController) Views() ([]tabs.View, string) {
 	defer c.mu.Unlock()
 	out := make([]tabs.View, 0, len(ts))
 	for _, t := range ts {
-		out = append(out, tabs.View{ID: t.ID, Name: t.Name, Status: string(t.Status), Open: t.Open, Fork: t.Fork, Session: c.sessions[t.ID], Message: c.messages[t.ID]})
+		out = append(out, tabs.View{ID: t.ID, Name: t.Name, Icon: t.Icon, Status: string(t.Status), Open: t.Open, Fork: t.Fork, Session: c.sessions[t.ID], Message: c.messages[t.ID]})
 	}
 	return out, c.active
 }
@@ -257,7 +260,6 @@ done:
 func (c *tabController) event(ev tabEvent) {
 	if ev.Action == "status" {
 		_ = c.state.Update(ev.ID, func(t *tabstate.Tab) error {
-			// Older reports may omit Harness; never discard the tab's pinned value.
 			harness := t.Settings.Harness
 			if store.ValidHarness(ev.Settings.Harness) {
 				harness = ev.Settings.Harness
@@ -282,8 +284,7 @@ func (c *tabController) event(ev tabEvent) {
 				t.Status = tabstate.StatusFailed
 			}
 			if ev.Path != "" {
-				t.SessionPath = ev.Path
-				t.Leaf = ev.Leaf
+				t.SessionPath, t.Leaf = ev.Path, ev.Leaf
 			}
 			return nil
 		})
@@ -292,6 +293,16 @@ func (c *tabController) event(ev tabEvent) {
 	switch ev.Action {
 	case "theme":
 		c.setTabTheme(ev.Status)
+	case "title":
+		_ = c.state.Update(ev.ID, func(t *tabstate.Tab) error {
+			if title := strings.TrimSpace(ev.Title); title != "" {
+				t.Name = title
+			}
+			if tabstate.IconGlyph(ev.Icon) != "" {
+				t.Icon = ev.Icon
+			}
+			return nil
+		})
 	case "fork", "new":
 		c.create(ev, ev.Action == "fork")
 	case "first", "last", "prev", "next":
@@ -306,7 +317,6 @@ func (c *tabController) event(ev tabEvent) {
 		c.mu.Unlock()
 	case "diff":
 		c.action(ev.Action, ev.ID, ev.Path, ev.Leaf)
-	default:
 	}
 }
 
@@ -551,6 +561,7 @@ func (c *tabController) create(event tabEvent, fork bool) string {
 		path, leaf = "", ""
 	}
 	pending := tabstate.Tab{Name: "New", ParentTab: id, ParentSession: path, ParentLeaf: leaf, DraftSource: sourceDir, Settings: parent.Settings, Fork: fork, Status: tabstate.StatusInitializing}
+	pending.Icon = tabstate.RandomIcon(byte(time.Now().UnixNano()))
 	if !fork {
 		// New sessions use the parent's checkout; only explicit forks snapshot it.
 		pending.Worktree = sourceDir
@@ -811,7 +822,7 @@ func runWindowTabs(a *app, args []string, in, out *os.File, diag *startupdiag.Lo
 	defer cancel()
 	state := tabstate.NewWindow(root)
 	t := tabstate.Tab{
-		Name: "Main", Worktree: root, Status: tabstate.StatusInitializing,
+		Icon: "star", Name: "Main", Worktree: root, Status: tabstate.StatusInitializing,
 		Settings: tabstate.Settings{Provider: piProviderForSettings(a.cfg), Model: a.session.Model, Harness: a.harnessMode()},
 	}
 	began := time.Now()
@@ -837,7 +848,7 @@ func runWindowTabs(a *app, args []string, in, out *os.File, diag *startupdiag.Lo
 		return err
 	}
 	token := hex.EncodeToString(tokenBytes)
-	c := &tabController{themeFiles: themeFiles, state: state, root: root, args: args, exe: exe, sessions: map[string]*tabs.Session{}, initializing: map[string]context.CancelFunc{}, messages: map[string]string{}, active: t.ID, width: 80, height: 23, ctx: ctx, addr: listener.Addr().String(), token: token, events: make(chan tabEvent, 128), sourceApp: a, startupLog: diag}
+	c := &tabController{themeFiles: themeFiles, state: state, root: root, args: args, exe: exe, sessions: map[string]*tabs.Session{}, initializing: map[string]context.CancelFunc{}, messages: map[string]string{}, active: t.ID, width: 80, height: 23, ctx: ctx, addr: listener.Addr().String(), token: token, events: make(chan tabEvent, 128), sourceApp: a, relativeNumber: a.cfg.RelativeNumber, startupLog: diag}
 	server := &http.Server{ReadHeaderTimeout: 3 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/theme" && r.Method == "GET" && r.Header.Get("Authorization") == "Bearer "+token {
 			c.writeTabTheme(w)
@@ -859,6 +870,18 @@ func runWindowTabs(a *app, args []string, in, out *os.File, diag *startupdiag.Lo
 		if ev.Action == "theme" {
 			if !c.setTabTheme(ev.Status) {
 				http.Error(w, "invalid", http.StatusBadRequest)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if ev.Action == "relative-number" {
+			if ev.Status != "on" && ev.Status != "off" {
+				http.Error(w, "invalid", http.StatusBadRequest)
+				return
+			}
+			if !c.setTabRelativeNumber(ev.Status == "on") {
+				http.Error(w, "invalid", http.StatusInternalServerError)
 				return
 			}
 			w.WriteHeader(http.StatusNoContent)
