@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/iamcheyan/hoshi/internal/chat"
+	pisession "github.com/iamcheyan/hoshi/internal/session"
 	"github.com/iamcheyan/hoshi/internal/store"
 	"github.com/iamcheyan/hoshi/internal/terminal"
 	"github.com/iamcheyan/hoshi/internal/theme"
@@ -30,6 +31,15 @@ func (a *app) tabBarModeLabel() string {
 	}
 }
 
+func (a *app) modelConfigSourceLabel() string {
+	switch pisession.ModelsConfigSource() {
+	case pisession.ModelsSourcePi:
+		return "Pi agent"
+	default:
+		return "Hoshi"
+	}
+}
+
 // settingsChoices stores the command to run in each choice's Search field.
 func (a *app) settingsChoices() []terminal.Choice {
 	model := a.effectiveModel()
@@ -46,6 +56,7 @@ func (a *app) settingsChoices() []terminal.Choice {
 		{Search: "/thinking", Label: a.tr("推理模式", "Thinking", "推論モード"), Right: string(thinking)},
 		{Search: "/harness", Label: a.tr("工具权限", "Tool permissions", "ツール権限"), Right: a.harnessMode()},
 		{Search: "/style", Label: a.tr("回答风格", "Response style", "回答スタイル"), Right: a.styleLabel(a.cfg.Style)},
+		{Search: "/config-source", Label: a.tr("模型配置来源", "Model configuration source", "モデル設定のソース"), Right: a.modelConfigSourceLabel()},
 		{Search: "/web", Label: a.tr("本地网页聊天", "Local web chat", "ローカル Web チャット"), Right: a.onOff(webServiceRunning(a.cfg))},
 		{Search: "/config", Label: a.tr("查看配置", "View configuration", "設定内容を表示")},
 	}
@@ -110,16 +121,16 @@ func (a *app) settingOptions(command string) (title string, labels, values []str
 			"full · " + a.tr("完整工具权限", "Full tool access", "すべてのツール権限"),
 		}
 		initial = slices.Index(values, current)
+	case "/config-source":
+		title = a.tr("模型配置来源", "Model configuration source", "モデル設定のソース")
+		values = []string{pisession.ModelsSourcePi, pisession.ModelsSourceHoshi}
+		labels = []string{
+			a.tr("Pi agent · 使用 ~/.pi/agent/models.json", "Pi agent · use ~/.pi/agent/models.json", "Pi agent · ~/.pi/agent/models.json を使用"),
+			a.tr("Hoshi · 使用 ~/.config/hoshi/models.json", "Hoshi · use ~/.config/hoshi/models.json", "Hoshi · ~/.config/hoshi/models.json を使用"),
+		}
+		initial = slices.Index(values, pisession.ModelsConfigSource())
 	case "/web":
 		title = a.webServiceStatus()
-		values = []string{"start", "stop", "restart", "status"}
-		labels = []string{
-			"start · " + a.tr("开启", "Start", "開始"),
-			"stop · " + a.tr("关闭", "Stop", "停止"),
-			"restart · " + a.tr("重新启动", "Restart", "再起動"),
-			"status · " + a.tr("查看状态", "Status", "状態を確認"),
-		}
-		initial = 3
 	case "/style":
 		current := a.cfg.Style
 		if current == "" {

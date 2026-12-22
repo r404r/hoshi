@@ -1612,7 +1612,7 @@ func (a *app) dispatch(parts []terminal.Part) bool {
 	// Associate the completed turn with the model in use when it started,
 	// rather than a later selection made while the request is running.
 	turnModel := a.effectiveModel()
-	req := chat.Request{Model: a.session.Model, Text: msg, System: a.cfg.System, History: history, Images: imgs, BlockImages: a.cfg.PiRun.BlockImages() || a.textOnly(), ImageUnsupported: a.textOnly(), Thinking: thinking, Retry: a.cfg.PiRun.RetryPolicy(), PreserveStream: a.markdown == nil}
+	req := chat.Request{Model: a.session.Model, SessionID: a.session.ID, Text: msg, System: a.cfg.System, History: history, Images: imgs, BlockImages: a.cfg.PiRun.BlockImages() || a.textOnly(), ImageUnsupported: a.textOnly(), Thinking: thinking, Retry: a.cfg.PiRun.RetryPolicy(), PreserveStream: a.markdown == nil}
 	if localModel {
 		req.MaxOutput = maxOutput
 	}
@@ -3200,6 +3200,16 @@ func (a *app) command(msg string) bool {
 			}
 		}
 		a.line(a.tr("相对行号：", "Relative line numbers: ", "相対行番号：") + a.onOff(enabled))
+	case "/config-source":
+		if len(args) != 1 || (args[0] != pisession.ModelsSourcePi && args[0] != pisession.ModelsSourceHoshi) {
+			a.line(a.tr("用法：/config-source [pi|hoshi]", "Usage: /config-source [pi|hoshi]", "使い方：/config-source [pi|hoshi]"))
+			break
+		}
+		if err := pisession.SetModelsConfigSource(args[0]); err != nil {
+			a.problem(err)
+			break
+		}
+		a.line(a.tr("模型配置来源已切换为 "+args[0]+"；重启 Hoshi 后生效。", "Model configuration source changed to "+args[0]+"; restart Hoshi to apply it.", "モデル設定のソースを "+args[0]+" に変更しました。Hoshi を再起動すると反映されます。"))
 	case "/settings":
 		if len(args) != 0 {
 			bad()

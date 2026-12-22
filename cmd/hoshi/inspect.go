@@ -6,6 +6,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/iamcheyan/hoshi/internal/chat"
+	pisession "github.com/iamcheyan/hoshi/internal/session"
 )
 
 type infoRow struct{ label, value string }
@@ -56,6 +57,7 @@ func (a *app) showConfig() {
 	model := []infoRow{
 		{tr("模型", "Model", "モデル"), a.effectiveModel()},
 		{tr("供应商", "Provider", "プロバイダー"), a.cfg.Provider},
+		{tr("配置来源", "Configuration source", "設定ソース"), pisession.ModelsConfigSource()},
 		{tr("推理", "Thinking", "思考"), string(thinking)},
 	}
 	switch a.cfg.Provider {

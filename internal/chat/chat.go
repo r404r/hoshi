@@ -108,6 +108,7 @@ type Request struct {
 	History             []Pair
 	Context             []pimsg.Message
 	Provider, API       string
+	SessionID           string
 	OnMessage           func(pimsg.Message) error
 	// ProjectContext returns committed messages, including the current prompt.
 	ProjectContext  func() []pimsg.Message
@@ -140,10 +141,10 @@ type Request struct {
 	InitialSteering  []Prompt
 	OnAssistantStart func()
 	// OnThinking receives provider-exposed reasoning separately from answer text.
-	OnThinking   func(string)
-	OnToolCall   func(ToolCall)
-	OnToolResult func(ToolCall, time.Duration, ToolOutput, error)
-	OnToolUpdate func(ToolCall, ToolOutput)
+	OnThinking    func(string)
+	OnToolCall    func(ToolCall)
+	OnToolResult  func(ToolCall, time.Duration, ToolOutput, error)
+	OnToolUpdate  func(ToolCall, ToolOutput)
 	ToolTurns     []ToolTurn
 	MaxOutput     int
 	MaxToolRounds int

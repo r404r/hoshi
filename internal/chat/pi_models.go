@@ -186,6 +186,19 @@ func resolvePiSecret(value string) (string, error) {
 	return resolved, nil
 }
 
+func piCompatBool(compat map[string]json.RawMessage, key string) bool {
+	var value bool
+	return compat != nil && json.Unmarshal(compat[key], &value) == nil && value
+}
+
+func piCompatString(compat map[string]json.RawMessage, key string) string {
+	var value string
+	if compat == nil || json.Unmarshal(compat[key], &value) != nil {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(value))
+}
+
 // NewPiModelBackend binds credentials to the exact validated model endpoint.
 func NewPiModelBackend(m PiModel, stream bool, timeout time.Duration) (*OpenAI, error) {
 	if m.API != "openai-completions" && m.API != "anthropic-messages" {
@@ -204,6 +217,11 @@ func NewPiModelBackend(m PiModel, stream bool, timeout time.Duration) (*OpenAI, 
 	}
 	b.anthropic = m.API == "anthropic-messages"
 	b.piMaxTokens = m.MaxTokens
+	b.piSessionAffinity = piCompatBool(m.Compat, "sendSessionAffinityHeaders")
+	b.piSessionAffinityForm = piCompatString(m.Compat, "sessionAffinityFormat")
+	if b.piSessionAffinityForm == "" {
+		b.piSessionAffinityForm = "openai"
+	}
 	b.piHeaders = make(map[string]string, len(m.Headers)+1)
 	hasAuthHeader := false
 	for k, v := range m.Headers {
