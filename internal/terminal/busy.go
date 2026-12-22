@@ -362,7 +362,7 @@ func (e *Editor) WatchBusyBrowser(ctx context.Context, stop <-chan struct{}, pau
 			continue
 		default:
 		}
-		k, text, readErr := e.input.nextRaw()
+		k, text, readErr := e.input.nextRawForPrompt(e.BusyQueue != nil && menu == nil && menuWait == nil && len(s.suggestions) == 0)
 		if readErr != nil {
 			return readErr
 		}
@@ -596,11 +596,6 @@ func (e *Editor) WatchBusyBrowser(ctx context.Context, stop <-chan struct{}, pau
 			continue
 		}
 		if e.BusyQueue != nil && k != 3 && k != 0x1b {
-			// Only a raw prompt treats LF (Ctrl+J) as editing input. Keep
-			// Enter (CR) and completion confirmation on the submission path.
-			if k == '\n' && len(s.suggestions) == 0 {
-				k = keyNewline
-			}
 			shift := k == keyShiftLeft || k == keyShiftRight || k == keyShiftUp || k == keyShiftDown || k == keyShiftHome || k == keyShiftEnd
 			if shift {
 				if selectionAnchor < 0 {

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"io"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -33,6 +34,7 @@ const (
 	keyMouseDrag
 	keyMouseRelease
 	keyNewline
+	keyCtrlJ
 	keyFollowUp
 	keyCtrlEnter
 	keyDequeue
@@ -121,19 +123,38 @@ func (in *input) discardPending() {
 	in.mu.Unlock()
 }
 
-func (in *input) next() (key, string, error) {
+// Preserve the original ignored CSI-u sequence outside the prompt. A bare
+// LF also means Enter on some hosts; only the prompt changes that default.
+func promptKey(k key, composing bool) key {
+	if k == keyCtrlJ {
+		if composing {
+			return keyNewline
+		}
+		return keyIgnore
+	}
+	if composing && k == '\n' && os.Getenv("HOSHI_LF_ENTER") != "1" {
+		return keyNewline
+	}
+	return k
+}
+
+func (in *input) next() (key, string, error) { return in.nextForPrompt(false) }
+
+func (in *input) nextForPrompt(composing bool) (key, string, error) {
 	in.mu.Lock()
 	if len(in.pending) > 0 {
 		event := in.pending[0]
 		in.pending = in.pending[1:]
 		in.mu.Unlock()
-		return event.key, event.text, nil
+		return promptKey(event.key, composing), event.text, nil
 	}
 	in.mu.Unlock()
-	return in.nextRaw()
+	return in.nextRawForPrompt(composing)
 }
 
-func (in *input) nextRaw() (key, string, error) {
+func (in *input) nextRaw() (key, string, error) { return in.nextRawForPrompt(false) }
+
+func (in *input) nextRawForPrompt(composing bool) (key, string, error) {
 	r, _, err := in.readRune()
 	if err != nil {
 		return 0, "", err
@@ -141,13 +162,14 @@ func (in *input) nextRaw() (key, string, error) {
 	alt := in.alt
 	in.alt = false
 	if r == '\x1b' {
-		return in.escape()
+		k, text, err := in.escape()
+		return promptKey(k, composing), text, err
 	}
 	if alt && (r == '\r' || r == '\n') {
 		return keyNewline, "", nil
 	}
 	if r < 0x20 || r == 0x7f {
-		return key(r), "", nil
+		return promptKey(key(r), composing), "", nil
 	}
 	return keyText, cleanText(string(r)), nil
 }
@@ -282,9 +304,12 @@ func (in *input) escape() (key, string, error) {
 				}
 			// CSI-u encodes modifiers as 1 + a bitmask. Caps Lock (64)
 			// and Num Lock (128) don't change the shortcut.
-			case "13;2", "13;66", "13;130", "13;194", // Shift+Enter
-				"106;5", "106;69", "106;133", "106;197": // Ctrl+J
+			case "13;2", "13;66", "13;130", "13;194": // Shift+Enter
 				k = keyNewline
+			case "106;5", "106;69", "106;133", "106;197": // Ctrl+J
+				if c == '[' {
+					k = keyCtrlJ
+				}
 			case "13;3":
 				k = keyFollowUp
 			case "13;5":

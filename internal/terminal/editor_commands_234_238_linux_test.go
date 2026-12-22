@@ -12,7 +12,37 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+func TestCtrlJAuxiliary(t *testing.T) {
+	for _, mod := range []string{"5", "69", "133", "197"} {
+		seq := "\x1b[106;" + mod + "u"
+		t.Run("ReadText/"+mod, func(t *testing.T) {
+			e, _ := withKeys(t, "A"+seq+"B\n")
+			parts, err := e.ReadText()
+			requireParts(t, parts, err, Part{Text: "AB"})
+		})
+		t.Run("Completion/"+mod, func(t *testing.T) {
+			e, _ := withKeys(t, "/m"+seq+"\n")
+			e.Suggest = func(s string) []Completion {
+				if s == "/m" {
+					return []Completion{{Value: "/model"}}
+				}
+				return nil
+			}
+			parts, err := e.Read(nil, nil, nil)
+			requireParts(t, parts, err, Part{Text: "/model"})
+		})
+		t.Run("Search/"+mod, func(t *testing.T) {
+			e, _ := withKeys(t, "\x12a"+seq+"b\r!\r")
+			e.Remember("abc")
+			e.Remember("aaa")
+			parts, err := e.Read(nil, nil, nil)
+			requireParts(t, parts, err, Part{Text: "abc!"})
+		})
+	}
+}
+
 func TestModalInsertLiteralPTY(t *testing.T) {
+	t.Setenv("HOSHI_LF_ENTER", "")
 	for _, tc := range []struct{ name, input, want string }{
 		{"/settings", "/settings", "/settings"},
 		{":settings", ":settings", ":settings"},
@@ -20,6 +50,11 @@ func TestModalInsertLiteralPTY(t *testing.T) {
 		{"/queue restore", "/queue restore", "/queue restore"},
 		{"//help", "//help", "//help"},
 		{"CtrlJ", "A\nB", "A\nB"},
+		{"LFEnter", "A\nB", "A"},
+		{"LFEnterCSI", "A\x1b[106;197uB\nC", "A\nB"},
+		{"CtrlJCaps", "A\x1b[106;69uB", "A\nB"},
+		{"CtrlJNum", "A\x1b[106;133uB", "A\nB"},
+		{"CtrlJBoth", "A\x1b[106;197uB", "A\nB"},
 		{"CtrlJEdit", "A\nB\x1b[D\x1b[DX", "AX\nB"},
 		{"CtrlJCSI", "A\x1b[106;5uB", "A\nB"},
 		{"ShiftEnter", "A\x1b[13;2uB", "A\nB"},
@@ -30,6 +65,9 @@ func TestModalInsertLiteralPTY(t *testing.T) {
 	} {
 		for _, busy := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/busy=%t", tc.name, busy), func(t *testing.T) {
+				if tc.name == "LFEnter" || tc.name == "LFEnterCSI" {
+					t.Setenv("HOSHI_LF_ENTER", "1")
+				}
 				master, slave := openScrollPTY(t)
 				e := New(slave, slave)
 				policy := DefaultBrowserPolicy()

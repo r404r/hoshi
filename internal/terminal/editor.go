@@ -960,7 +960,7 @@ func (e *Editor) read(initial []Part, paste func() (chat.Image, error), onError 
 		if resized {
 			continue
 		}
-		k, text, err := e.input.next()
+		k, text, err := e.input.nextForPrompt(interactive && !textOnly && search == nil && len(suggestions) == 0)
 		if err != nil {
 			if interactive {
 				err = errors.Join(err, s.finish())
@@ -1112,11 +1112,6 @@ func (e *Editor) read(initial []Part, paste func() (chat.Image, error), onError 
 					continue
 				}
 			}
-		}
-		// Only a raw prompt treats LF (Ctrl+J) as editing input. Keep
-		// Enter (CR) and completion confirmation on the submission path.
-		if k == '\n' && interactive && !textOnly && len(suggestions) == 0 {
-			k = keyNewline
 		}
 		shift := k == keyShiftLeft || k == keyShiftRight || k == keyShiftUp || k == keyShiftDown || k == keyShiftHome || k == keyShiftEnd
 		if shift {
