@@ -11,6 +11,7 @@ import (
 
 	"github.com/iamcheyan/hoshi/internal/kkp"
 	"golang.org/x/sys/unix"
+	"golang.org/x/term"
 )
 
 func TestLockedShiftAuxiliary(t *testing.T) {
@@ -142,6 +143,10 @@ func TestKKPInteractivePTY(t *testing.T) {
 }
 
 func TestKKPLateReplyPTY(t *testing.T) {
+	t.Run("CSI", func(t *testing.T) { lateReply(t, "[", "?1", 230*time.Millisecond) })
+	t.Run("ESC", func(t *testing.T) { lateReply(t, "", "[?1", 100*time.Millisecond) })
+}
+func lateReply(t *testing.T, first, second string, delay time.Duration) {
 	master, slave := openScrollPTY(t)
 	e := New(slave, slave)
 	e.input.keyboard = kkp.New(slave)
@@ -163,10 +168,10 @@ func TestKKPLateReplyPTY(t *testing.T) {
 	write("A\x1b[?0u")
 	waitForPTYSequence(t, master, "\x1b[>1u\x1b[?u")
 	waitForPTYSequence(t, master, "\x1b[<1u")
-	write("B\x1b[")
-	time.Sleep(230 * time.Millisecond)
-	write("?1")
-	time.Sleep(230 * time.Millisecond)
+	write("B\x1b" + first)
+	time.Sleep(delay)
+	write(second)
+	time.Sleep(delay)
 	write("uC\r")
 	select {
 	case got := <-done:
@@ -208,4 +213,46 @@ func TestKKPCancelPTY(t *testing.T) {
 		t.Fatal("Ctrl+C lost")
 	}
 	waitForPTYSequence(t, master, "\x1b[<1u")
+}
+
+func TestKKPMismatch(t *testing.T) {
+	e, _ := withKeys(t, "\x1b[?1X\r")
+	e.input.keyboard = kkp.New(io.Discard)
+	e.input.keyboard.Start()
+	defer e.input.keyboard.Stop()
+	for _, want := range "\x1b[?1X\r" {
+		k, text, err := e.input.next()
+		if err != nil || (k == keyText && text != string(want)) || (k != keyText && k != key(want)) {
+			t.Fatalf("want %q got %v %q %v", want, k, text, err)
+		}
+	}
+}
+
+func TestKKPEscDeadline(t *testing.T) {
+	master, slave := openScrollPTY(t)
+	state, err := term.MakeRaw(int(slave.Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer term.Restore(int(slave.Fd()), state)
+	e := New(slave, slave)
+	in := &e.input
+	in.fd = int(slave.Fd())
+	in.keyboard = kkp.New(io.Discard)
+	in.keyboard.Start()
+	defer in.keyboard.Stop()
+	for _, waiting := range []bool{true, false} {
+		if !waiting {
+			in.keyboard.Stop()
+		}
+		if _, err := unix.Write(master, []byte{27}); err != nil {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		k, _, err := in.next()
+		elapsed := time.Since(start)
+		if err != nil || k != 27 || elapsed > 400*time.Millisecond || waiting != (elapsed > 130*time.Millisecond) {
+			t.Fatalf("waiting=%v key=%v err=%v elapsed=%v", waiting, k, err, elapsed)
+		}
+	}
 }

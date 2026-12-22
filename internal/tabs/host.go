@@ -76,6 +76,8 @@ type host struct {
 	listIndex, listOffset, scroll int
 	messageKey                    string
 	pending                       []byte
+	reportDeadline                time.Time
+	deferredEsc                   bool
 	paste                         bool
 	pasteSession                  *Session
 	mouseSession                  *Session
@@ -204,6 +206,9 @@ func Run(ctx context.Context, in, out *os.File, controller Controller) (err erro
 			}
 		case <-keyDeadline.C:
 			h.consume(true)
+			if !h.reportDeadline.IsZero() {
+				keyDeadline.Reset(time.Until(h.reportDeadline))
+			}
 			if err = refresh(); err != nil {
 				return err
 			}
@@ -392,23 +397,42 @@ func (h *host) consume(flush bool) {
 			}
 			continue
 		}
-		// A fragmented keyboard report is not a lone Esc. Keep its bounded
-		// prefix across the key deadline without forwarding it to a child.
-		if h.keyboard != nil && bytes.Equal(h.pending, []byte("\x1b[")) {
-			return
-		}
-		if h.keyboard != nil && bytes.HasPrefix(h.pending, []byte("\x1b[?")) {
-			i := 3
-			for i < len(h.pending) && i < 8 && h.pending[i] >= '0' && h.pending[i] <= '9' {
-				i++
+		// Preserve a possible report across the normal 40ms key flush. Re-arm
+		// only for new bytes, never just because the timer fired.
+		size, wait := h.keyboard.Probe(h.pending)
+		if wait > 0 {
+			if !flush || h.reportDeadline.IsZero() {
+				h.reportDeadline = time.Now().Add(wait)
 			}
-			if i == len(h.pending) {
+			if time.Now().Before(h.reportDeadline) {
+				if flush {
+					h.deferredEsc = true
+				}
 				return
 			}
-			if h.pending[i] != 'u' {
-				h.pending = h.pending[i:]
-				continue
-			}
+		}
+		replay := h.deferredEsc || wait > 0
+		if size == 0 && bytes.HasPrefix(h.pending, []byte("\x1b[?")) {
+			// A non-CSI key (notably Enter) can terminate a tentative prefix.
+			// Replay rather than treating that key as another CSI parameter.
+			_, active := h.keyboard.Probe(h.pending[:1])
+			replay = replay || active > 0
+		}
+		h.reportDeadline = time.Time{}
+		h.deferredEsc = false
+		if size > 0 {
+			h.keyboard.Translate(string(h.pending[:size]))
+			h.pending = h.pending[size:]
+			continue
+		}
+		// A split paste opener still belongs to the CSI parser. Do not
+		// expose its payload to keyboard report detection.
+		if replay && !bytes.HasPrefix(h.pending, []byte("\x1b[2")) {
+			// The old Esc deadline passed. Never combine it with a later shortcut.
+			h.handle(h.pending[:1])
+			h.pending = h.pending[1:]
+			flush = false
+			continue
 		}
 		n := 1
 		if h.pending[0] >= utf8.RuneSelf {

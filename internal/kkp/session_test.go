@@ -95,3 +95,48 @@ func TestKeyboardPartialWrite(t *testing.T) {
 		t.Fatal(out.packets)
 	}
 }
+
+func TestKeyboardReplyWindow(t *testing.T) {
+	for _, mode := range []string{"success", "expired", "pause", "late"} {
+		t.Run(mode, func(t *testing.T) {
+			var out bytes.Buffer
+			s := New(&out)
+			s.Start()
+			defer s.Stop()
+			check := func(want bool) {
+				t.Helper()
+				for _, prefix := range []string{"\x1b", "\x1b[", "\x1b[?1"} {
+					if _, wait := s.Probe([]byte(prefix)); (wait > 0) != want {
+						t.Fatalf("prefix %q wait %v", prefix, wait)
+					}
+				}
+			}
+			check(true)
+			s.Translate("\x1b[?0u")
+			check(true)
+			switch mode {
+			case "success":
+				s.Translate("\x1b[?1u")
+			case "pause":
+				s.Stop()
+				s.Start()
+			case "late", "expired":
+				s.mu.Lock()
+				s.stop()
+				if mode == "expired" {
+					s.replyUntil = time.Now().Add(-time.Second)
+				}
+				s.mu.Unlock()
+				if mode == "late" {
+					check(true)
+					s.Translate("\x1b[?1u")
+				}
+			}
+			check(false)
+			s.Stop()
+			if out.String() != query+push+query+pop {
+				t.Fatalf("writes=%q", out.String())
+			}
+		})
+	}
+}

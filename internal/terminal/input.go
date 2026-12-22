@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/iamcheyan/hoshi/internal/kkp"
@@ -67,13 +68,13 @@ type inputEvent struct {
 }
 
 type input struct {
-	keyboard     *kkp.Session
-	reportPrefix string
-	r            *bufio.Reader
-	fd           int
-	alt          bool
-	mu           sync.Mutex
-	pending      []inputEvent
+	keyboard *kkp.Session
+
+	r       *bufio.Reader
+	fd      int
+	alt     bool
+	mu      sync.Mutex
+	pending []inputEvent
 }
 
 func (e *Editor) startKeyboard() {
@@ -170,23 +171,6 @@ func (in *input) nextRawForPrompt(composing bool) (key, string, error) {
 	if err != nil {
 		return 0, "", err
 	}
-	// A private reply may arrive in fragments even after the ordinary
-	// CSI inter-byte timeout. Keep only its bounded prefix, not a reader.
-	if prefix := in.reportPrefix; prefix != "" {
-		in.reportPrefix = ""
-		switch {
-		case prefix == "[" && r == '?':
-			in.reportPrefix = "?"
-			return keyKeyboardReport, "", nil
-		case prefix != "[" && r >= '0' && r <= '9' && len(prefix) < 6:
-			in.reportPrefix = prefix + string(r)
-			return keyKeyboardReport, "", nil
-		case r == 'u' && len(prefix) > 1:
-			in.keyboard.Translate("\x1b[" + prefix + "u")
-			return keyKeyboardReport, "", nil
-		}
-		// Not a report suffix. Process this key normally.
-	}
 	alt := in.alt
 	in.alt = false
 	if r == '\x1b' {
@@ -222,9 +206,54 @@ func altLetter(c byte) key {
 	return keyIgnore
 }
 
+// Peek only while a keyboard reply is outstanding. Never discard tentative
+// bytes on mismatch: a late letter after Esc is not an Alt shortcut.
+func (in *input) probeReply() (matched, standalone bool) {
+	var packet [9]byte
+	packet[0] = 0x1b
+	for n := 1; ; n++ {
+		size, wait := in.keyboard.Probe(packet[:n])
+		if size > 0 {
+			in.r.Discard(size - 1)
+			in.keyboard.Translate(string(packet[:size]))
+			return true, false
+		}
+		if wait == 0 {
+			// Keep a split paste opener in the normal CSI parser.
+			if n == 3 && packet[2] == '2' {
+				return false, false
+			}
+			return false, standalone || n >= 3 && packet[2] == '?'
+		}
+		if in.r.Buffered() < n {
+			normal := 60 * time.Millisecond
+			if n > 1 {
+				normal = 150 * time.Millisecond
+			}
+			if !readyFD(in.fd, int(normal/time.Millisecond)) {
+				standalone = true
+				if wait <= normal || !readyFD(in.fd, int((wait-normal)/time.Millisecond)) {
+					return false, true
+				}
+			}
+		}
+		data, err := in.r.Peek(n)
+		if err != nil {
+			return false, true
+		}
+		packet[n] = data[n-1]
+	}
+}
+
 func (in *input) escape() (key, string, error) {
+	if in.keyboard != nil {
+		if matched, standalone := in.probeReply(); matched {
+			return keyKeyboardReport, "", nil
+		} else if standalone {
+			return 0x1b, "", nil
+		}
+	}
 	if !in.ready(60) {
-		// A standalone Esc is a mode switch, not a prefix for a later key.
 		in.alt = false
 		return 0x1b, "", nil
 	}
@@ -246,20 +275,16 @@ func (in *input) escape() (key, string, error) {
 		return 0x1b, "", nil
 	}
 	var params strings.Builder
-	incomplete := true
+
 	for params.Len() < 32 && in.ready(150) {
 		b, err := in.readByte()
 		if err != nil {
 			return 0, "", err
 		}
-		incomplete = false
+
 		if b < 0x20 || b > 0x7e {
 			_ = in.r.UnreadByte()
 			break
-		}
-		if c == '[' && in.keyboard != nil && b == '?' && params.Len() == 0 {
-			in.reportPrefix = "?"
-			return keyKeyboardReport, "", nil
 		}
 		if b < 0x40 {
 			params.WriteByte(b)
@@ -395,10 +420,6 @@ func (in *input) escape() (key, string, error) {
 			return k, "", nil
 		}
 		break
-	}
-	if incomplete && c == '[' && in.keyboard != nil {
-		in.reportPrefix = "["
-		return keyKeyboardReport, "", nil
 	}
 	return keyIgnore, "", nil
 }

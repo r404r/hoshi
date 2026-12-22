@@ -21,6 +21,7 @@ type Session struct {
 	mu                              sync.Mutex
 	out                             io.Writer
 	timer                           *time.Timer
+	replyUntil                      time.Time
 	pushed, disabled, everConfirmed bool
 }
 
@@ -44,6 +45,8 @@ func (s *Session) ask(packet string) {
 		s.disabled = true
 		return
 	}
+	// Allow one additional query interval for a reply in flight after rollback.
+	s.replyUntil = time.Now().Add(1500 * time.Millisecond)
 	var timer *time.Timer
 	timer = time.AfterFunc(750*time.Millisecond, func() {
 		s.mu.Lock()
@@ -63,6 +66,7 @@ func (s *Session) Stop() {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.replyUntil = time.Time{}
 	s.stop()
 }
 
@@ -91,6 +95,7 @@ func (s *Session) Translate(seq string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if report(seq) {
+		s.replyUntil = time.Time{}
 		if s.timer != nil {
 			switch {
 			case !s.pushed && seq == "\x1b[?0u":
@@ -112,4 +117,35 @@ func (s *Session) Translate(seq string) string {
 		return legacy(seq)
 	}
 	return seq
+}
+
+// Probe returns the length of a complete report at the head of b, or a
+// bounded inter-byte wait for a possible reply. Neither consumes any input.
+// Stop and receipt of the reply close the window; timeout rollback does not.
+func (s *Session) Probe(b []byte) (int, time.Duration) {
+	if s == nil || len(b) == 0 || b[0] != 0x1b {
+		return 0, 0
+	}
+	const start = "\x1b[?"
+	for i := 1; i < len(b); i++ {
+		if i < len(start) {
+			if b[i] != start[i] {
+				return 0, 0
+			}
+			continue
+		}
+		if b[i] == 'u' && report(string(b[:i+1])) {
+			return i + 1, 0
+		}
+		if i >= 8 || b[i] < '0' || b[i] > '9' {
+			return 0, 0
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	limit := 320 * time.Millisecond
+	if len(b) == 1 {
+		limit = 180 * time.Millisecond
+	}
+	return 0, max(0, min(limit, time.Until(s.replyUntil)))
 }
