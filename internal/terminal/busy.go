@@ -50,6 +50,8 @@ func (e *Editor) WatchBusyBrowser(ctx context.Context, stop <-chan struct{}, pau
 		return err
 	}
 	defer term.Restore(fd, state)
+	e.startKeyboard()
+	defer e.input.keyboard.Stop()
 	defer e.enableReaderMouse()()
 	_, _ = io.WriteString(e.out, "\x1b[?2004h\x1b[?1004h")
 	defer io.WriteString(e.out, "\x1b[?2004l\x1b[?1004l")
@@ -60,6 +62,16 @@ func (e *Editor) WatchBusyBrowser(ctx context.Context, stop <-chan struct{}, pau
 	e.activeScreen = &s
 	defer func() { e.closeContextPopup(); e.activeScreen = nil }()
 	paused := false
+	setPaused := func(next bool) {
+		if next != paused {
+			if next {
+				e.input.keyboard.Stop()
+			} else {
+				e.input.keyboard.Start()
+			}
+			paused = next
+		}
+	}
 	d := newDraft(*saved)
 	s.expanded = e.composerExpanded
 	defer func() { e.composerExpanded = s.expanded }()
@@ -273,7 +285,7 @@ func (e *Editor) WatchBusyBrowser(ctx context.Context, stop <-chan struct{}, pau
 			// particular, cancellation must not restore terminal state under it.
 			select {
 			case request := <-pause:
-				paused = request.Paused
+				setPaused(request.Paused)
 				if request.Ack != nil {
 					close(request.Ack)
 				}
@@ -291,7 +303,7 @@ func (e *Editor) WatchBusyBrowser(ctx context.Context, stop <-chan struct{}, pau
 				closeMenu()
 				unlock()
 			}
-			paused = request.Paused
+			setPaused(request.Paused)
 			if request.Ack != nil {
 				close(request.Ack)
 			}
@@ -307,7 +319,7 @@ func (e *Editor) WatchBusyBrowser(ctx context.Context, stop <-chan struct{}, pau
 			err := openReader(initial)
 			initial = keyIgnore
 			if errors.Is(err, errBusyBrowserPaused) {
-				paused = true
+				setPaused(true)
 				var p busyPauseError
 				if errors.As(err, &p) && p.request.Ack != nil {
 					close(p.request.Ack)
@@ -355,7 +367,7 @@ func (e *Editor) WatchBusyBrowser(ctx context.Context, stop <-chan struct{}, pau
 				closeMenu()
 				unlock()
 			}
-			paused = request.Paused
+			setPaused(request.Paused)
 			if request.Ack != nil {
 				close(request.Ack)
 			}
@@ -365,6 +377,9 @@ func (e *Editor) WatchBusyBrowser(ctx context.Context, stop <-chan struct{}, pau
 		k, text, readErr := e.input.nextRawForPrompt(e.BusyQueue != nil && menu == nil && menuWait == nil && len(s.suggestions) == 0)
 		if readErr != nil {
 			return readErr
+		}
+		if k == keyKeyboardReport {
+			continue
 		}
 		if menu != nil || menuWait != nil {
 			if k == 3 {
@@ -542,7 +557,7 @@ func (e *Editor) WatchBusyBrowser(ctx context.Context, stop <-chan struct{}, pau
 			}
 			err := openReader(k)
 			if errors.Is(err, errBusyBrowserPaused) {
-				paused = true
+				setPaused(true)
 				var p busyPauseError
 				if errors.As(err, &p) && p.request.Ack != nil {
 					close(p.request.Ack)

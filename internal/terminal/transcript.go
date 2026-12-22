@@ -322,6 +322,16 @@ func (e *Editor) browseTranscriptUntil(fd int, pause <-chan BusyPause, stop <-ch
 	if e.BrowserPolicy == nil || e.Transcript == nil {
 		return errors.New("conversation browser unavailable")
 	}
+	// Inline browsing temporarily switches screens. Never pop the primary
+	// keyboard stack from the alternate screen (or vice versa).
+	if !e.InAltScreen && e.activeScreen != nil && e.input.keyboard != nil {
+		e.input.keyboard.Stop()
+		defer func() {
+			if err == nil {
+				e.input.keyboard.Start()
+			}
+		}()
+	}
 	var readerWidth int
 	restoreMouse := func() {}
 	resumingReader := e.resumeReader != nil && e.InAltScreen
@@ -882,6 +892,9 @@ redraw:
 		k, text, readErr := e.input.nextRaw()
 		if readErr != nil {
 			return readErr
+		}
+		if k == keyKeyboardReport {
+			continue
 		}
 		if k == keyFocusIn || k == keyFocusOut {
 			if k == keyFocusIn {

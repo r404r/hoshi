@@ -181,7 +181,7 @@ func (a *app) showHotkeys() {
 		infoRow{"Enter", tr("发送", "Send", "送信")},
 		infoRow{"Ctrl+J", tr("在提示词中插入换行", "Insert a newline in the prompt", "プロンプトに改行を挿入")},
 		infoRow{"HOSHI_LF_ENTER=1", tr("若 Enter 只换行，启动时设此变量恢复发送（Ctrl+J 若也发 LF 将同样发送）", "If Enter inserts a newline, start with this variable to send on LF (including Ctrl+J if it sends LF).", "Enter が改行になる場合は起動時に設定し、LF で送信します（Ctrl+J も LF なら送信）。")},
-		infoRow{"Shift+Enter", tr("插入换行（取决于终端支持）", "Insert a newline (terminal support required)", "改行（端末の対応が必要）")},
+		infoRow{"Shift+Enter", tr("换行（Windows Terminal 自动协商；若与 Enter 同码则发送，请用 Ctrl+J）", "Newline (automatic negotiation in Windows Terminal; if indistinguishable from Enter, it sends — use Ctrl+J)", "改行（Windows Terminal では自動交渉。Enter と同じコードなら送信されるため Ctrl+J を使用）")},
 		infoRow{"Ctrl+C", tr("中断生成或取消草稿；空输入时连按两次退出", "Stop generation or cancel the draft. Press twice at an empty prompt to quit.", "生成を中断、または入力を取り消す。空欄で 2 回押すと終了。")},
 		infoRow{"Ctrl+D", tr("向前删除，空输入时退出", "Delete forward, or quit at an empty prompt", "前方の文字を削除。空欄で終了")},
 	)

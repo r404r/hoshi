@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/iamcheyan/hoshi/internal/kkp"
 	"github.com/iamcheyan/hoshi/internal/tabstate"
 	"github.com/iamcheyan/hoshi/internal/theme"
 	"github.com/rivo/uniseg"
@@ -62,6 +63,7 @@ const (
 )
 
 type host struct {
+	keyboard                      *kkp.Session
 	controller                    Controller
 	width, height                 int
 	chrome                        int
@@ -105,7 +107,9 @@ func Run(ctx context.Context, in, out *os.File, controller Controller) (err erro
 		return err
 	}
 	defer stop()
-	h := &host{controller: controller}
+	h := &host{controller: controller, keyboard: kkp.Detect(in, out)}
+	h.keyboard.Start()
+	defer h.keyboard.Stop()
 	updateSize := func() (bool, error) {
 		w, ht, e := term.GetSize(int(out.Fd()))
 		if e != nil {
@@ -388,6 +392,24 @@ func (h *host) consume(flush bool) {
 			}
 			continue
 		}
+		// A fragmented keyboard report is not a lone Esc. Keep its bounded
+		// prefix across the key deadline without forwarding it to a child.
+		if h.keyboard != nil && bytes.Equal(h.pending, []byte("\x1b[")) {
+			return
+		}
+		if h.keyboard != nil && bytes.HasPrefix(h.pending, []byte("\x1b[?")) {
+			i := 3
+			for i < len(h.pending) && i < 8 && h.pending[i] >= '0' && h.pending[i] <= '9' {
+				i++
+			}
+			if i == len(h.pending) {
+				return
+			}
+			if h.pending[i] != 'u' {
+				h.pending = h.pending[i:]
+				continue
+			}
+		}
 		n := 1
 		if h.pending[0] >= utf8.RuneSelf {
 			if !utf8.FullRune(h.pending) {
@@ -407,6 +429,8 @@ func (h *host) consume(flush bool) {
 					if !flush {
 						return
 					}
+					n = 1
+				} else if h.keyboard != nil && bytes.HasPrefix(h.pending[1:], []byte("\x1b[?")) {
 					n = 1
 				} else if h.pending[2] == '[' || h.pending[2] == 'O' {
 					n = 3
@@ -459,6 +483,13 @@ func (h *host) consume(flush bool) {
 				_ = h.pasteSession.WriteInput(seq)
 			}
 			continue
+		}
+		if h.keyboard != nil {
+			translated := h.keyboard.Translate(string(seq))
+			if translated == "" {
+				continue
+			}
+			seq = []byte(translated)
 		}
 		h.handle(seq)
 	}

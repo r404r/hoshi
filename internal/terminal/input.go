@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/iamcheyan/hoshi/internal/kkp"
 )
 
 type key int
@@ -34,7 +35,7 @@ const (
 	keyMouseDrag
 	keyMouseRelease
 	keyNewline
-	keyCtrlJ
+	keyPromptNewline
 	keyFollowUp
 	keyCtrlEnter
 	keyDequeue
@@ -56,6 +57,7 @@ const (
 	keyFocusIn
 	keyFocusOut
 	keyIgnore
+	keyKeyboardReport
 	keyBackspace = key(8)
 )
 
@@ -65,11 +67,20 @@ type inputEvent struct {
 }
 
 type input struct {
-	r       *bufio.Reader
-	fd      int
-	alt     bool
-	mu      sync.Mutex
-	pending []inputEvent
+	keyboard     *kkp.Session
+	reportPrefix string
+	r            *bufio.Reader
+	fd           int
+	alt          bool
+	mu           sync.Mutex
+	pending      []inputEvent
+}
+
+func (e *Editor) startKeyboard() {
+	if e.input.keyboard == nil {
+		e.input.keyboard = kkp.Detect(e.in, e.display)
+	}
+	e.input.keyboard.Start()
 }
 
 func (in *input) enqueue(k key, text string) {
@@ -126,7 +137,7 @@ func (in *input) discardPending() {
 // Preserve the original ignored CSI-u sequence outside the prompt. A bare
 // LF also means Enter on some hosts; only the prompt changes that default.
 func promptKey(k key, composing bool) key {
-	if k == keyCtrlJ {
+	if k == keyPromptNewline {
 		if composing {
 			return keyNewline
 		}
@@ -159,6 +170,23 @@ func (in *input) nextRawForPrompt(composing bool) (key, string, error) {
 	if err != nil {
 		return 0, "", err
 	}
+	// A private reply may arrive in fragments even after the ordinary
+	// CSI inter-byte timeout. Keep only its bounded prefix, not a reader.
+	if prefix := in.reportPrefix; prefix != "" {
+		in.reportPrefix = ""
+		switch {
+		case prefix == "[" && r == '?':
+			in.reportPrefix = "?"
+			return keyKeyboardReport, "", nil
+		case prefix != "[" && r >= '0' && r <= '9' && len(prefix) < 6:
+			in.reportPrefix = prefix + string(r)
+			return keyKeyboardReport, "", nil
+		case r == 'u' && len(prefix) > 1:
+			in.keyboard.Translate("\x1b[" + prefix + "u")
+			return keyKeyboardReport, "", nil
+		}
+		// Not a report suffix. Process this key normally.
+	}
 	alt := in.alt
 	in.alt = false
 	if r == '\x1b' {
@@ -172,6 +200,26 @@ func (in *input) nextRawForPrompt(composing bool) (key, string, error) {
 		return promptKey(key(r), composing), "", nil
 	}
 	return keyText, cleanText(string(r)), nil
+}
+
+func altLetter(c byte) key {
+	switch c {
+	case 'a':
+		return keySelectAll
+	case 'c':
+		return keyCopySelection
+	case 'z':
+		return keyExpandComposer
+	case 'v':
+		return keyBrowse
+	case 'b':
+		return keyWordLeft
+	case 'f':
+		return keyWordRight
+	case 'd':
+		return keyDeleteWordRight
+	}
+	return keyIgnore
 }
 
 func (in *input) escape() (key, string, error) {
@@ -190,38 +238,45 @@ func (in *input) escape() (key, string, error) {
 	switch c {
 	case '\r', '\n':
 		return keyFollowUp, "", nil
-	case 'a':
-		return keySelectAll, "", nil
-	case 'c':
-		return keyCopySelection, "", nil
-	case 'z':
-		return keyExpandComposer, "", nil
-	case 'v':
-		return keyBrowse, "", nil
-	case 'b':
-		return keyWordLeft, "", nil
-	case 'f':
-		return keyWordRight, "", nil
-	case 'd':
-		return keyDeleteWordRight, "", nil
+	case 'a', 'c', 'z', 'v', 'b', 'f', 'd':
+		return altLetter(c), "", nil
 	case '[', 'O':
 	default:
 		_ = in.r.UnreadByte()
 		return 0x1b, "", nil
 	}
 	var params strings.Builder
+	incomplete := true
 	for params.Len() < 32 && in.ready(150) {
 		b, err := in.readByte()
 		if err != nil {
 			return 0, "", err
 		}
+		incomplete = false
 		if b < 0x20 || b > 0x7e {
 			_ = in.r.UnreadByte()
 			break
 		}
+		if c == '[' && in.keyboard != nil && b == '?' && params.Len() == 0 {
+			in.reportPrefix = "?"
+			return keyKeyboardReport, "", nil
+		}
 		if b < 0x40 {
 			params.WriteByte(b)
 			continue
+		}
+		if c == '[' && in.keyboard != nil {
+			seq := in.keyboard.Translate("\x1b[" + params.String() + string(b))
+			switch len(seq) {
+			case 0:
+				return keyIgnore, "", nil
+			case 1:
+				return key(seq[0]), "", nil
+			case 2:
+				return altLetter(seq[1]), "", nil
+			}
+			params.Reset()
+			params.WriteString(seq[2 : len(seq)-1])
 		}
 		if params.String() == "1;2" {
 			switch b {
@@ -304,11 +359,12 @@ func (in *input) escape() (key, string, error) {
 				}
 			// CSI-u encodes modifiers as 1 + a bitmask. Caps Lock (64)
 			// and Num Lock (128) don't change the shortcut.
-			case "13;2", "13;66", "13;130", "13;194": // Shift+Enter
+			case "13;2": // Original Shift+Enter mapping, including auxiliary editors.
 				k = keyNewline
-			case "106;5", "106;69", "106;133", "106;197": // Ctrl+J
+			case "13;66", "13;130", "13;194", // Locked Shift+Enter
+				"106;5", "106;69", "106;133", "106;197": // Ctrl+J
 				if c == '[' {
-					k = keyCtrlJ
+					k = keyPromptNewline
 				}
 			case "13;3":
 				k = keyFollowUp
@@ -339,6 +395,10 @@ func (in *input) escape() (key, string, error) {
 			return k, "", nil
 		}
 		break
+	}
+	if incomplete && c == '[' && in.keyboard != nil {
+		in.reportPrefix = "["
+		return keyKeyboardReport, "", nil
 	}
 	return keyIgnore, "", nil
 }

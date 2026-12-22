@@ -804,6 +804,10 @@ func (e *Editor) read(initial []Part, paste func() (chat.Image, error), onError 
 		if _, err := io.WriteString(e.out, "\x1b[?2004h\x1b[?1004h"); err != nil {
 			return nil, err
 		}
+		if !textOnly {
+			e.startKeyboard()
+			defer e.input.keyboard.Stop()
+		}
 		defer e.enableReaderMouse()()
 		if e.ComposerRows > 0 {
 			if _, err := io.WriteString(e.out, "\x1b[?25h\x1b[6 q"); err != nil {
@@ -966,6 +970,9 @@ func (e *Editor) read(initial []Part, paste func() (chat.Image, error), onError 
 				err = errors.Join(err, s.finish())
 			}
 			return nil, err
+		}
+		if k == keyKeyboardReport {
+			continue
 		}
 		if k == keyFocusIn || k == keyFocusOut {
 			if k == keyFocusIn {

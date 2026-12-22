@@ -1,0 +1,97 @@
+package kkp
+
+import (
+	"bytes"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestHandshake(t *testing.T) {
+	for _, tc := range []struct{ name, initial, active, want string }{
+		{"already set", "?3u", "", query},
+		{"not enabled", "?0u", "?0u", query + push + query + pop},
+		{"unexpected", "?0u", "?2u", query + push + query + pop},
+		{"success", "?0u", "?1u", query + push + query + pop},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			s := New(&out)
+			s.Start()
+			defer s.Stop()
+			if got := s.Translate("\x1b[99;5u"); got != "\x1b[99;5u" {
+				t.Fatal(got)
+			}
+			for _, r := range []string{tc.initial, tc.active} {
+				if r != "" && s.Translate("\x1b["+r) != "" {
+					t.Fatal("leaked reply")
+				}
+			}
+			if tc.name == "success" {
+				if s.Translate("\x1b[99;5u") != "\x03" {
+					t.Fatal("Ctrl+C lost")
+				}
+				if strings.Contains(out.String(), pop) {
+					t.Fatal("premature pop")
+				}
+			}
+			s.Stop()
+			s.Stop()
+			if got := out.String(); got != tc.want {
+				t.Fatalf("%q", got)
+			}
+		})
+	}
+}
+
+func TestKeyboardTimeout(t *testing.T) {
+	var out bytes.Buffer
+	s := New(&out)
+	s.Start()
+	defer s.Stop()
+	s.Translate("\x1b[?0u")
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		s.mu.Lock()
+		done := s.disabled
+		s.mu.Unlock()
+		if done {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no rollback while input idle")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	s.Start()
+	for _, r := range []string{"\x1b[?1u", "\x1b[?0u"} {
+		if s.Translate(r) != "" {
+			t.Fatal("leaked late reply")
+		}
+	}
+	s.Stop()
+	if out.String() != query+push+query+pop {
+		t.Fatalf("%q", out.String())
+	}
+}
+
+type faulty struct{ packets []string }
+
+func (f *faulty) Write(p []byte) (int, error) {
+	f.packets = append(f.packets, string(p))
+	if len(f.packets) == 2 {
+		return len(push), errors.New("short write")
+	}
+	return len(p), nil
+}
+func TestKeyboardPartialWrite(t *testing.T) {
+	out := new(faulty)
+	s := New(out)
+	s.Start()
+	s.Translate("\x1b[?0u")
+	s.Stop()
+	if len(out.packets) != 3 || out.packets[2] != pop {
+		t.Fatal(out.packets)
+	}
+}
