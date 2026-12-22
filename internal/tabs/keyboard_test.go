@@ -2,6 +2,7 @@ package tabs
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"testing"
 	"time"
@@ -90,18 +91,66 @@ func TestKeyboardDeferredInput(t *testing.T) {
 }
 
 func TestKeyboardSplitPaste(t *testing.T) {
-	h, c := testHost()
-	p := &recordingPTY{}
-	c.views[0].Session = &Session{PTY: p, EncodeEscape: true}
-	h.keyboard = kkp.New(io.Discard)
-	h.keyboard.Start()
-	defer h.keyboard.Stop()
-	const paste = "\x1b[200~\x1b[?0u\x1b[201~"
-	feed(h, paste[:2])
-	h.consume(true)
-	feed(h, paste[2:])
-	if got := p.input.String(); got != paste {
-		t.Fatalf("child=%q", got)
+	const paste = bracketedPasteStart + "A\x1b[?0uB" + bracketedPasteEnd
+	for _, marker := range []string{bracketedPasteStart, bracketedPasteEnd} {
+		for i := 1; i < len(marker); i++ {
+			t.Run(fmt.Sprintf("%s/%d", marker[2:], i), func(t *testing.T) {
+				h, c := testHost()
+				p := &recordingPTY{}
+				c.views[0].Session = &Session{PTY: p, EncodeEscape: true}
+				var out bytes.Buffer
+				h.keyboard = kkp.New(&out)
+				h.keyboard.Start()
+				defer h.keyboard.Stop()
+				cut := i
+				if marker == bracketedPasteEnd {
+					cut += len(paste) - len(marker)
+				}
+				feed(h, paste[:cut])
+				time.Sleep(40 * time.Millisecond)
+				h.consume(true)
+				time.Sleep(60 * time.Millisecond)
+				rest := paste[cut:]
+				want := "\x1b[?u"
+				if marker == bracketedPasteEnd {
+					rest += "\x1b[?0u\x1b[?1u"
+					want += "\x1b[>1u\x1b[?u\x1b[<1u"
+				}
+				feed(h, rest)
+				h.keyboard.Stop()
+				if p.input.String() != paste || out.String() != want || h.paste || len(h.pending) != 0 {
+					t.Fatalf("child=%q protocol=%q paste=%v pending=%q", p.input.String(), out.String(), h.paste, h.pending)
+				}
+			})
+		}
+	}
+}
+
+func TestKeyboardPastePrefix(t *testing.T) {
+	for _, suffix := range []string{"X\r", ""} {
+		t.Run("suffix="+suffix, func(t *testing.T) {
+			h, c := testHost()
+			p := &recordingPTY{}
+			c.views[0].Session = &Session{PTY: p, EncodeEscape: true}
+			h.keyboard = kkp.New(io.Discard)
+			h.keyboard.Start()
+			defer h.keyboard.Stop()
+			const prefix = "\x1b[200"
+			feed(h, prefix)
+			h.consume(true)
+			if p.input.Len() != 0 {
+				t.Fatal("premature flush")
+			}
+			if suffix == "" {
+				time.Sleep(360 * time.Millisecond)
+				h.consume(true)
+			} else {
+				feed(h, suffix)
+			}
+			if got := p.input.String(); got != prefix+suffix || len(h.pending) != 0 {
+				t.Fatalf("child=%q pending=%q", got, h.pending)
+			}
+		})
 	}
 }
 
