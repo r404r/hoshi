@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestNeovimThemePickerPTY(t *testing.T) {
@@ -52,10 +53,18 @@ func TestNeovimThemePickerPTY(t *testing.T) {
 		p.keys("Enter")
 	}
 	check := func() {
-		p.waitScreen("imported RGB", func(screen string) bool {
-			return strings.Contains(screen, "›") && hasFooterTheme(screen, "nvim:sunrise") &&
-				strings.Contains(p.mustRun("capture-pane", "-pe"), "48;2;18;86;52")
-		})
+		t.Helper()
+		deadline := time.Now().Add(12 * time.Second)
+		var screen string
+		for time.Now().Before(deadline) {
+			screen = p.mustRun("capture-pane", "-pe")
+			if strings.Contains(screen, "›") && hasFooterTheme(screen, "nvim:sunrise") &&
+				strings.Contains(screen, "48;2;18;86;52") {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatalf("expected imported RGB and footer in one frame: %s", screen)
 	}
 	check()
 	p.restart()
