@@ -13,9 +13,23 @@ import (
 )
 
 func TestModalInsertLiteralPTY(t *testing.T) {
-	for _, input := range []string{"/settings", ":settings", "/skill:x hi", "/queue restore", "//help"} {
+	for _, tc := range []struct{ name, input, want string }{
+		{"/settings", "/settings", "/settings"},
+		{":settings", ":settings", ":settings"},
+		{"/skill:x hi", "/skill:x hi", "/skill:x hi"},
+		{"/queue restore", "/queue restore", "/queue restore"},
+		{"//help", "//help", "//help"},
+		{"CtrlJ", "A\nB", "A\nB"},
+		{"CtrlJEdit", "A\nB\x1b[D\x1b[DX", "AX\nB"},
+		{"CtrlJCSI", "A\x1b[106;5uB", "A\nB"},
+		{"ShiftEnter", "A\x1b[13;2uB", "A\nB"},
+		{"ShiftEnterNumLock", "A\x1b[13;130uB", "A\nB"},
+		{"ShiftEnterCapsLock", "A\x1b[13;66uB", "A\nB"},
+		{"ShiftEnterBothLocks", "A\x1b[13;194uB", "A\nB"},
+		{"ShiftEnterXterm", "A\x1b[27;2;13~B", "A\nB"},
+	} {
 		for _, busy := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/busy=%t", input, busy), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s/busy=%t", tc.name, busy), func(t *testing.T) {
 				master, slave := openScrollPTY(t)
 				e := New(slave, slave)
 				policy := DefaultBrowserPolicy()
@@ -28,7 +42,12 @@ func TestModalInsertLiteralPTY(t *testing.T) {
 				done := make(chan error, 1)
 				stop := make(chan struct{})
 				if busy {
-					e.BusyQueue = func(parts []Part, _ bool) { got <- parts[0].Text }
+					e.BusyQueue = func(parts []Part, followUp bool) {
+						if followUp {
+							t.Error("Enter queued a follow-up")
+						}
+						got <- parts[0].Text
+					}
 					e.BusyCommand = func(command string) { t.Errorf("unexpected command %q", command); got <- "" }
 					e.BusyRestore = func() []Part { t.Error("unexpected restore"); got <- ""; return nil }
 					go func() {
@@ -47,12 +66,12 @@ func TestModalInsertLiteralPTY(t *testing.T) {
 				stopReader := sync.OnceFunc(func() { close(stop) })
 				defer stopReader()
 				waitForPTYSequence(t, master, "conversation")
-				if _, err := unix.Write(master, []byte("i"+input+"\r")); err != nil {
+				if _, err := unix.Write(master, []byte("i"+tc.input+"\r")); err != nil {
 					t.Fatal(err)
 				}
 				select {
 				case text := <-got:
-					if text != input {
+					if text != tc.want {
 						t.Fatalf("submitted %q", text)
 					}
 				case <-time.After(2 * time.Second):

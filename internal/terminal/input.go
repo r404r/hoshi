@@ -275,13 +275,19 @@ func (in *input) escape() (key, string, error) {
 				}
 			}
 		case 'u':
-			if c == '[' && params.String() == "27" {
-				k = 0x1b
-			} else if params.String() == "13;2" {
+			switch params.String() {
+			case "27":
+				if c == '[' {
+					k = 0x1b
+				}
+			// CSI-u encodes modifiers as 1 + a bitmask. Caps Lock (64)
+			// and Num Lock (128) don't change the shortcut.
+			case "13;2", "13;66", "13;130", "13;194", // Shift+Enter
+				"106;5", "106;69", "106;133", "106;197": // Ctrl+J
 				k = keyNewline
-			} else if params.String() == "13;3" {
+			case "13;3":
 				k = keyFollowUp
-			} else if params.String() == "13;5" {
+			case "13;5":
 				k = keyCtrlEnter
 			}
 		case '~':

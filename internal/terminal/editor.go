@@ -1113,6 +1113,11 @@ func (e *Editor) read(initial []Part, paste func() (chat.Image, error), onError 
 				}
 			}
 		}
+		// Only a raw prompt treats LF (Ctrl+J) as editing input. Keep
+		// Enter (CR) and completion confirmation on the submission path.
+		if k == '\n' && interactive && !textOnly && len(suggestions) == 0 {
+			k = keyNewline
+		}
 		shift := k == keyShiftLeft || k == keyShiftRight || k == keyShiftUp || k == keyShiftDown || k == keyShiftHome || k == keyShiftEnd
 		if shift {
 			if selectionAnchor < 0 {
