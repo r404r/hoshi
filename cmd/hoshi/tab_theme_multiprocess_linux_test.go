@@ -20,6 +20,12 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+func hasFooterTheme(screen, name string) bool {
+	pane := strings.TrimSuffix(screen, "\n")
+	last := pane[strings.LastIndexByte(pane, '\n')+1:]
+	return strings.Contains(ansi.Strip(last), "theme:"+name+"  ")
+}
+
 // This exercises independent host and child processes, rather than sharing the
 // process-wide palette between a simulated child and host.
 func TestTabThemeAcrossProcesses(t *testing.T) {
@@ -177,7 +183,7 @@ func TestTabThemeAcrossProcesses(t *testing.T) {
 		checkCell("new-tab control", 99, 0, nil, barBG)
 		checkCell("empty document row", 70, 10, nil, black)
 	}
-	wait(func(s string) bool { return strings.Contains(s, "›") })
+	wait(func(s string) bool { return strings.Contains(s, "›") && hasFooterTheme(s, "default") })
 	keys("i")
 	keys("-l", "palette-probe")
 	keys("Enter")
@@ -235,7 +241,7 @@ func TestTabThemeAcrossProcesses(t *testing.T) {
 	keys("M-Left")
 	wait(func(s string) bool {
 		_, body, _ := strings.Cut(s, "\n")
-		return strings.Contains(body, "Generating") && (strings.Contains(body, "48;2;0;0;135") || strings.Contains(body, "48;2;0;95;175"))
+		return hasFooterTheme(s, "blue") && strings.Contains(body, "Generating") && (strings.Contains(body, "48;2;0;0;135") || strings.Contains(body, "48;2;0;95;175"))
 	})
 	// A single file update must repaint the host and both child processes
 	// without a second /theme command, including the busy background tab.
@@ -250,7 +256,7 @@ func TestTabThemeAcrossProcesses(t *testing.T) {
 	keys("Enter")
 	hasLiveColor := func(s, rgb string) bool {
 		bar, body, _ := strings.Cut(s, "\n")
-		return strings.Contains(bar, rgb) && strings.Contains(body, rgb)
+		return strings.Contains(bar, rgb) && strings.Contains(body, rgb) && hasFooterTheme(s, "live")
 	}
 	wait(func(s string) bool { return hasLiveColor(s, "48;2;18;52;86") })
 	writeLiveParent("223344")

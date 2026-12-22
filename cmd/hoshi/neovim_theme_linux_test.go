@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestNeovimThemePickerPTY(t *testing.T) {
@@ -28,10 +29,20 @@ func TestNeovimThemePickerPTY(t *testing.T) {
  `)
 	p.start()
 	p.waitText("›")
-	p.keys("Space", "u", "t")
-	p.waitText("Color theme · default")
-	p.typeText("sunrise")
-	p.waitText("nvim:sunrise")
+	selectSunrise := func() {
+		p.keys("Space", "u", "t")
+		p.waitText("Color theme · default")
+		p.typeText("sunrise")
+		p.waitText("nvim:sunrise")
+	}
+	selectSunrise()
+	p.keys("Escape")
+	p.waitScreen("cancel keeps default footer", func(screen string) bool {
+		return strings.Contains(screen, "›") && !strings.Contains(screen, "nvim:sunrise") && hasFooterTheme(screen, "default")
+	})
+	p.restart()
+	p.waitText("›")
+	selectSunrise()
 	marker := filepath.Join(p.dir, "home", "imports")
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatal("selector executed a plugin before confirmation")
@@ -42,9 +53,18 @@ func TestNeovimThemePickerPTY(t *testing.T) {
 		p.keys("Enter")
 	}
 	check := func() {
-		p.waitScreen("imported RGB", func(screen string) bool {
-			return strings.Contains(screen, "›") && strings.Contains(p.mustRun("capture-pane", "-pe"), "48;2;18;86;52")
-		})
+		t.Helper()
+		deadline := time.Now().Add(12 * time.Second)
+		var screen string
+		for time.Now().Before(deadline) {
+			screen = p.mustRun("capture-pane", "-pe")
+			if strings.Contains(screen, "›") && hasFooterTheme(screen, "nvim:sunrise") &&
+				strings.Contains(screen, "48;2;18;86;52") {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatalf("expected imported RGB and footer in one frame: %s", screen)
 	}
 	check()
 	p.restart()
