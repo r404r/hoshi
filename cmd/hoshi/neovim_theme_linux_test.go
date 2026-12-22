@@ -27,7 +27,7 @@ func TestNeovimThemePickerPTY(t *testing.T) {
  vim.api.nvim_set_hl(0,"NormalFloat",{bg="#125634"})
  `)
 	p.start()
-	p.waitText("Ask a question")
+	p.waitText("›")
 	p.keys("Space", "u", "t")
 	p.waitText("Color theme · default")
 	p.typeText("sunrise")
@@ -38,12 +38,12 @@ func TestNeovimThemePickerPTY(t *testing.T) {
 	}
 	p.keys("Enter")
 	// Older versions leave the confirmation open; newer ones return to NORMAL.
-	if screen := p.waitText("Color theme: nvim:sunrise"); !strings.Contains(screen, "Ask a question") {
+	if screen := p.waitText("Color theme: nvim:sunrise"); !strings.Contains(screen, "›") {
 		p.keys("Enter")
 	}
 	check := func() {
 		p.waitScreen("imported RGB", func(screen string) bool {
-			return strings.Contains(screen, "Ask a question") && strings.Contains(p.mustRun("capture-pane", "-pe"), "48;2;18;86;52")
+			return strings.Contains(screen, "›") && strings.Contains(p.mustRun("capture-pane", "-pe"), "48;2;18;86;52")
 		})
 	}
 	check()

@@ -240,7 +240,10 @@ func TestTabThemeAcrossProcesses(t *testing.T) {
 	// A single file update must repaint the host and both child processes
 	// without a second /theme command, including the busy background tab.
 	keys("M-Right")
-	wait(func(s string) bool { return strings.Contains(s, "Ask a question") })
+	wait(func(s string) bool {
+		_, body, _ := strings.Cut(s, "\n")
+		return strings.Contains(body, "›") && !strings.Contains(body, "PALETTE-ANSWER") && !strings.Contains(body, "Generating")
+	})
 	keys("-l", ":theme live")
 	keys("Enter")
 	wait(func(s string) bool { return strings.Contains(s, "Color theme: live") })
