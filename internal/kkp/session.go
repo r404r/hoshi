@@ -21,7 +21,7 @@ type Session struct {
 	mu                              sync.Mutex
 	out                             io.Writer
 	timer                           *time.Timer
-	replyUntil                      time.Time
+	replyUntil, drainUntil          time.Time
 	pushed, disabled, everConfirmed bool
 }
 
@@ -52,6 +52,11 @@ func (s *Session) ask(packet string) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.timer == timer {
+			// Only a pushed mode can have encoded keys in flight. Keep the
+			// original deadline even if a late reply closes the probe window.
+			if s.pushed {
+				s.drainUntil = s.replyUntil
+			}
 			s.stop()
 		}
 	})
@@ -67,6 +72,7 @@ func (s *Session) Stop() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.replyUntil = time.Time{}
+	s.drainUntil = time.Time{}
 	s.stop()
 }
 
@@ -84,6 +90,14 @@ func (s *Session) stop() {
 			s.disabled = true
 		}
 	}
+}
+
+// Active reports whether the current push was confirmed and not popped.
+// Unlike Translate, it never counts buffered keys from an earlier mode.
+func (s *Session) Active() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.pushed && s.timer == nil
 }
 
 // Translate returns an empty string for protocol replies, including late
@@ -113,7 +127,7 @@ func (s *Session) Translate(seq string) string {
 		return ""
 	}
 	// A key may precede the confirmation or be buffered across Stop.
-	if s.pushed || s.everConfirmed {
+	if s.pushed || s.everConfirmed || time.Now().Before(s.drainUntil) {
 		return legacy(seq)
 	}
 	return seq

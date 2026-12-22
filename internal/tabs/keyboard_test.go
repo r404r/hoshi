@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/iamcheyan/hoshi/internal/kkp"
@@ -165,4 +166,52 @@ func TestKeyboardMismatch(t *testing.T) {
 	if got := p.input.String(); got != "\x1b[27u[?1\r" {
 		t.Fatalf("child=%q pending=%q", got, h.pending)
 	}
+}
+
+func TestConfirmedPaste(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, c := testHost()
+		p := &recordingPTY{}
+		c.views[0].Session = &Session{PTY: p, EncodeEscape: true}
+		h.keyboard = kkp.New(io.Discard)
+		h.keyboard.Start()
+		defer h.keyboard.Stop()
+		feed(h, "\x1b[?0u\x1b[?1u")
+		split := func(s string, cut int, want string) {
+			t.Helper()
+			p.input.Reset()
+			feed(h, s[:cut])
+			time.Sleep(40 * time.Millisecond)
+			h.consume(true)
+			if p.input.Len() != 0 || time.Until(h.reportDeadline) <= 60*time.Millisecond {
+				t.Fatalf("premature flush at %d: %q", cut, p.input.String())
+			}
+			time.Sleep(60 * time.Millisecond)
+			feed(h, s[cut:])
+			if got := p.input.String(); got != want {
+				t.Errorf("cut %d: %q want %q", cut, got, want)
+			}
+		}
+		for cut := 1; cut < len(bracketedPasteStart); cut++ {
+			for _, sep := range []string{"\r", "\r\n", "\n"} {
+				s := bracketedPasteStart + "A" + sep + "B" + bracketedPasteEnd
+				split(s, cut, s)
+			}
+		}
+		split("\x1b[99;5u\x1b[27u", 1, "\x03\x1b[27u")
+		p.input.Reset()
+		feed(h, "\x1b")
+		time.Sleep(320 * time.Millisecond)
+		h.consume(true)
+		if got := p.input.String(); got != "\x1b[27u" {
+			t.Errorf("expired Esc: %q", got)
+		}
+		h.keyboard.Stop()
+		p.input.Reset()
+		feed(h, "\x1b")
+		h.consume(true)
+		if p.input.String() != "\x1b[27u" {
+			t.Error("delayed after Stop")
+		}
+	})
 }

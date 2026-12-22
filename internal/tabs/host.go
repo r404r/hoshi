@@ -400,11 +400,13 @@ func (h *host) consume(flush bool) {
 		// Preserve a possible report across the normal 40ms key flush. Re-arm
 		// only for new bytes, never just because the timer fired.
 		size, wait := h.keyboard.Probe(h.pending)
-		// After CSI 2 the opener is no longer a possible report. Keep its
-		// remaining prefixes intact too, or Translate may consume pasted bytes
-		// as replies. This does not change the timeout for Esc or CSI alone.
-		if h.keyboard != nil && len(h.pending) >= 3 && len(h.pending) < len(bracketedPasteStart) &&
-			bytes.HasPrefix([]byte(bracketedPasteStart), h.pending) {
+		// With confirmed KKP, Esc is encoded. A bare ESC or CSI may start
+		// a paste (or another encoded key), not a standalone Esc to replay.
+		// Keep legacy Esc timing outside this mode.
+		pastePrefix := h.keyboard != nil && len(h.pending) < len(bracketedPasteStart) &&
+			bytes.HasPrefix([]byte(bracketedPasteStart), h.pending)
+		encodedPrefix := pastePrefix && len(h.pending) <= 2 && h.keyboard.Active()
+		if encodedPrefix || (pastePrefix && len(h.pending) >= 3) {
 			wait = 320 * time.Millisecond
 		}
 		if wait > 0 {
@@ -412,7 +414,7 @@ func (h *host) consume(flush bool) {
 				h.reportDeadline = time.Now().Add(wait)
 			}
 			if time.Now().Before(h.reportDeadline) {
-				if flush {
+				if flush && !encodedPrefix {
 					h.deferredEsc = true
 				}
 				return

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -137,6 +138,48 @@ func TestKeyboardReplyWindow(t *testing.T) {
 			if out.String() != query+push+query+pop {
 				t.Fatalf("writes=%q", out.String())
 			}
+		})
+	}
+}
+
+func TestRollbackKeys(t *testing.T) {
+	const cancel = "\x1b[99;5u"
+	for _, mode := range []string{"timeout", "stop", "no push", "expired"} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var out bytes.Buffer
+				s := New(&out)
+				s.Start()
+				defer s.Stop()
+				want := query
+				if mode != "no push" {
+					s.Translate("\x1b[?0u")
+					want += push + query + pop
+				}
+				time.Sleep(850 * time.Millisecond)
+				if mode == "stop" {
+					s.Stop()
+				}
+				if mode == "expired" {
+					time.Sleep(750 * time.Millisecond)
+				}
+				s.Translate("\x1b[?1u")
+				s.Start()
+				if s.Active() {
+					t.Fatal("late reply reactivated keyboard")
+				}
+				key := cancel
+				if mode == "timeout" {
+					key = "\x03"
+				}
+				if got := s.Translate(cancel); got != key {
+					t.Errorf("got %q want %q", got, key)
+				}
+				s.Stop()
+				if out.String() != want {
+					t.Fatalf("unexpected negotiation %q", out.String())
+				}
+			})
 		})
 	}
 }

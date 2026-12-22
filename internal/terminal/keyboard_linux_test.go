@@ -256,3 +256,24 @@ func TestKKPEscDeadline(t *testing.T) {
 		}
 	}
 }
+
+func TestBufferedCancel(t *testing.T) {
+	const packet = "\x1b[?1u\x1b[99;5u"
+	e, _ := withKeys(t, packet)
+	s := kkp.New(io.Discard)
+	e.input.keyboard = s
+	s.Start()
+	defer s.Stop()
+	s.Translate("\x1b[?0u")
+	// Buffer both packets before the timer pops, but parse them afterwards.
+	if _, err := e.input.r.Peek(len(packet)); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(850 * time.Millisecond)
+	for _, want := range []key{keyKeyboardReport, 3} {
+		got, _, err := e.input.nextForPrompt(true)
+		if err != nil || got != want {
+			t.Fatalf("got %v, %v; want %v", got, err, want)
+		}
+	}
+}
