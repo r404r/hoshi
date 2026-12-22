@@ -261,6 +261,7 @@ func (a *app) footerView() terminal.Footer {
 		ToolsOff:      !a.toolsEnabled(),
 		Style:         a.cfg.Style,
 		StatusRight:   statusRight,
+		ShowTheme:     true,
 	}
 	if a.editor != nil {
 		if percent, ok := a.editor.ReadingProgress(); ok {

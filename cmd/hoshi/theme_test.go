@@ -63,6 +63,9 @@ func TestThemeCommandFallsBackToDefault(t *testing.T) {
 		lang:  "en",
 	}
 	a.command("/theme unavailable")
+	if got := strings.Join(a.footerLines(120), "\n"); !strings.Contains(got, "theme:default  ") {
+		t.Fatalf("wrong fallback footer: %q", got)
+	}
 	if a.cfg.Theme != "default" || theme.Current() != theme.Default() {
 		t.Fatalf("theme command selected %q, active %q", a.cfg.Theme, theme.Current().Name)
 	}
@@ -108,5 +111,13 @@ func TestExternalThemeStartupAndPreference(t *testing.T) {
 	prefs, err := a.prefs.RuntimePreferences()
 	if err != nil || prefs.Theme != "sample" || theme.Current().Foreground != "38;2;17;34;51" {
 		t.Fatal(prefs.Theme, err, theme.Current().Name)
+	}
+}
+
+func TestFooterShowsActiveTheme(t *testing.T) {
+	withTheme(t, "kanagawa")
+	a := app{cfg: store.Settings{Theme: "blue"}, session: store.Session{Model: "Qwen"}}
+	if got := strings.Join(a.footerLines(120), "\n"); !strings.Contains(got, "theme:kanagawa  Qwen") {
+		t.Fatalf("wrong footer: %q", got)
 	}
 }

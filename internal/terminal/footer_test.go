@@ -5,6 +5,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/charmbracelet/x/ansi"
+	"github.com/iamcheyan/hoshi/internal/theme"
 )
 
 func TestFormatTokensMatchesPi(t *testing.T) {
@@ -157,5 +160,56 @@ func TestRenderStatusBarOmitsStyleBadge(t *testing.T) {
 	}, 96)
 	if strings.Contains(bar, "brief") || strings.Contains(bar, "openai") || !strings.Contains(bar, "qwen3:4b • off") {
 		t.Fatalf("expected compact model and thinking mode: %q", bar)
+	}
+}
+
+func TestFooterThemeUsesOnlySpareCells(t *testing.T) {
+	old := theme.Current()
+	t.Cleanup(func() { theme.SetTheme(old) })
+	pal := theme.Blue()
+	pal.Name = "nvim:retro-82"
+	theme.SetTheme(pal)
+	cost, pct := 0.076, 92.0
+	f := Footer{Model: "Qwen", Thinking: "auto", Harness: "readonly", ContextPercent: &pct, ContextWindow: 128000,
+		LastOutput: 230, Elapsed: 2300 * time.Millisecond, Cost: &cost}
+	show := f
+	show.ShowTheme = true
+	left := contextRing(&pct) + " 92.0%/128k ↓230 2.3s 100t/s $0.076"
+	const label, right = "theme:nvim:retro-82  ", "Qwen • auto • readonly"
+	fit := visibleWidth(left + "  " + label + right)
+	for _, w := range []int{fit + 1, fit, fit - 1, 40, 12, fit + 1} {
+		want := RenderStatusBar(f, w)
+		if w >= fit {
+			want = left + strings.Repeat(" ", 2+w-fit) + label + right
+		}
+		got := RenderStatusBar(show, w)
+		if got != want {
+			t.Errorf("width %d: got %q, want %q", w, got, want)
+		}
+		if FooterStatsWidth(show, w) != FooterStatsWidth(f, w) || FooterRightStart(show, w) != FooterRightStart(f, w) {
+			t.Errorf("theme changed click boundaries at %d", w)
+		}
+		t.Logf("%d: %s", w, got)
+	}
+	show.Color = true
+	if got := RenderStatusBar(show, fit); !strings.Contains(got, "\x1b["+pal.Error+"m"+contextChip(show)) ||
+		!strings.Contains(got, pal.FooterBG) || ansi.Strip(got) != left+"  "+label+right {
+		t.Errorf("colored alert: %q", got)
+	}
+	pal.Name = strings.Repeat("a", 64)
+	theme.SetTheme(pal)
+	show.Color = false
+	if got := RenderStatusBar(show, 100); got != RenderStatusBar(f, 100) {
+		t.Errorf("long name not hidden: %q", got)
+	}
+}
+
+func TestFooterThemeYieldsToOverrides(t *testing.T) {
+	for _, f := range []Footer{{StatusRight: "browse"}, {ReadingProgress: "51%"}, {ReadingProgress: strings.Repeat("x", 121)}} {
+		want := RenderStatusBar(f, 120)
+		f.ShowTheme = true
+		if got := RenderStatusBar(f, 120); got != want {
+			t.Errorf("override changed: got %q, want %q", got, want)
+		}
 	}
 }

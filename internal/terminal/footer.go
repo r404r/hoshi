@@ -29,6 +29,7 @@ type Footer struct {
 	ToolsOff                        bool
 	Style                           string
 	StatusRight                     string
+	ShowTheme                       bool
 	SessionTokens                   int
 	LastOutput                      int
 	Elapsed                         time.Duration
@@ -73,6 +74,14 @@ func RenderStatusBar(f Footer, width int) string {
 		return ""
 	}
 	left, right := footerParts(f, width)
+	pal := theme.Current()
+	// Use only the existing gap; keep metric priorities and click targets unchanged.
+	if f.ShowTheme && f.StatusRight == "" && f.ReadingProgress == "" && pal.Name != "" {
+		label := "theme:" + pal.Name + "  "
+		if visibleWidth(left)+2+visibleWidth(label)+visibleWidth(right) <= width {
+			right = label + right
+		}
+	}
 	line := placeFooter(left, right, width)
 	if f.ReadingProgress != "" && visibleWidth(f.ReadingProgress) <= width {
 		room := width - visibleWidth(f.ReadingProgress)
@@ -80,13 +89,12 @@ func RenderStatusBar(f Footer, width int) string {
 		line = left + strings.Repeat(" ", max(0, width-visibleWidth(left)-visibleWidth(f.ReadingProgress))) + f.ReadingProgress
 	}
 	if f.Color {
-		pal := theme.Current()
 		foreground := pal.Muted
 		if pal.FooterBG != "" {
 			line = paintFooterBar(line, width, pal)
 			foreground = pal.FooterFG
 		} else {
-			line = dimText(line)
+			line = "\x1b[" + pal.Muted + "m" + line + "\x1b[39m"
 		}
 		if f.ContextPercent != nil {
 			warning := ""
