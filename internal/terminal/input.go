@@ -245,6 +245,37 @@ func (in *input) probeReply() (matched, standalone bool) {
 	}
 }
 
+// startTabChild enables CSI 27 u for Esc. A single host write of the
+// paste opener can still arrive in pieces at the child PTY. Only look
+// ahead: the normal parser owns all bytes, including other CSI keys.
+func (in *input) tabEscapeStandalone() bool {
+	if os.Getenv("HOSHI_TAB_CHILD") != "1" ||
+		os.Getenv("HOSHI_TAB_ENDPOINT") == "" || os.Getenv("HOSHI_TAB_TOKEN") == "" ||
+		os.Getenv("HOSHI_TAB_ID") == "" {
+		return false
+	}
+	const suffix = "[200~"
+	for i := 0; i < len(suffix); i++ {
+		normal := 150
+		if i == 0 {
+			normal = 60
+		}
+		late := in.r.Buffered() <= i && !readyFD(in.fd, normal)
+		if late && !readyFD(in.fd, 320-normal) {
+			return true
+		}
+		data, err := in.r.Peek(i + 1)
+		if err != nil {
+			return true
+		}
+		if data[i] != suffix[i] {
+			// Replay a late mismatch rather than consuming it as Alt or CSI.
+			return late
+		}
+	}
+	return false
+}
+
 func (in *input) escape() (key, string, error) {
 	if in.keyboard != nil {
 		if matched, standalone := in.probeReply(); matched {
@@ -252,6 +283,8 @@ func (in *input) escape() (key, string, error) {
 		} else if standalone {
 			return 0x1b, "", nil
 		}
+	} else if in.tabEscapeStandalone() {
+		return 0x1b, "", nil
 	}
 	if !in.ready(60) {
 		in.alt = false
