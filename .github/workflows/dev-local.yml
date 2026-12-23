@@ -1,0 +1,27 @@
+name: dev-local Windows test kit
+on:
+  push:
+    branches: ['dev/local']
+permissions:
+  contents: read
+jobs:
+  windows-x64:
+    if: github.repository == 'r404r/hoshi' && github.ref == 'refs/heads/dev/local'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Build isolated Windows amd64 kit
+        run: bash scripts/dev-local/build.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: hoshi-dev-local-windows-amd64-${{ github.sha }}
+          path: dist/dev-local/
+          if-no-files-found: error
+          retention-days: 14
