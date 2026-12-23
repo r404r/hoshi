@@ -38,10 +38,10 @@ func run() error {
 		b, e := os.ReadFile(bin)
 		must(e)
 		if fmt.Sprintf("%x", sha256.Sum256(b)) != expectedSHA {
-			return fmt.Errorf("R7 binary hash mismatch")
+			return fmt.Errorf("R8 binary hash mismatch")
 		}
 	}
-	root, e := os.MkdirTemp("", "Hoshi-R7-")
+	root, e := os.MkdirTemp("", "Hoshi-R8-")
 	must(e)
 	defer func() {
 		if os.RemoveAll(root) != nil {
@@ -101,7 +101,7 @@ func run() error {
 		case "AB", "B", "WAIT", "OK":
 			label = s
 		}
-		say(fmt.Sprintf("R7 #%d | %s", id, label))
+		say(fmt.Sprintf("R8 #%d | %s", id, label))
 		if s == "WAIT" {
 			say(" | 20s ...")
 			select {
@@ -123,14 +123,14 @@ harness="chat"
 tools=false
 [openai]
 endpoint=%q
-model_id="r7-local"
+model_id="r8-local"
 stream=true
 [ui]
 language="zh"
 fullscreen=true
 vim_mode=true
 `, url)), 0600))
-	cmd := exec.Command(bin, "--config", cfg, "--session-dir", p("sessions"), "--harness", "chat", "--provider", "openai", "--model", "r7-local", "--endpoint", url)
+	cmd := exec.Command(bin, "--config", cfg, "--session-dir", p("sessions"), "--harness", "chat", "--provider", "openai", "--model", "r8-local", "--endpoint", url)
 	cmd.Dir = p("work")
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
@@ -144,12 +144,12 @@ vim_mode=true
 	if runtime.GOOS == "windows" {
 		path = filepath.Join(os.Getenv("SystemRoot"), "System32")
 	}
-	cmd.Env = append(cmd.Env, "PATH="+path, "GIT_CONFIG_NOSYSTEM=1", "OPENAI_API_KEY=r7-local-dummy", "HOME="+p("home"), "USERPROFILE="+p("home"), "APPDATA="+p("app"), "LOCALAPPDATA="+p("local"), "XDG_CONFIG_HOME="+p("config"), "XDG_CACHE_HOME="+p("cache"), "XDG_STATE_HOME="+p("state"), "XDG_DATA_HOME="+p("data"), "PI_CODING_AGENT_DIR="+p("pi"), "TEMP="+p("tmp"), "TMP="+p("tmp"), "TMPDIR="+p("tmp"))
+	cmd.Env = append(cmd.Env, "PATH="+path, "GIT_CONFIG_NOSYSTEM=1", "OPENAI_API_KEY=r8-local-dummy", "HOME="+p("home"), "USERPROFILE="+p("home"), "APPDATA="+p("app"), "LOCALAPPDATA="+p("local"), "XDG_CONFIG_HOME="+p("config"), "XDG_CACHE_HOME="+p("cache"), "XDG_STATE_HOME="+p("state"), "XDG_DATA_HOME="+p("data"), "PI_CODING_AGENT_DIR="+p("pi"), "TEMP="+p("tmp"), "TMP="+p("tmp"), "TMPDIR="+p("tmp"))
 	ch := make(chan os.Signal, 1)
 	signal.Notify(ch, os.Interrupt)
 	defer signal.Stop(ch)
-	fmt.Println("R7 | local fixture | temporary session | WAIT = 20s")
+	fmt.Println("R8 | local fixture | temporary session | WAIT = 20s")
 	e = cmd.Run()
-	fmt.Println("R7 local requests:", n.Load())
+	fmt.Println("R8 local requests:", n.Load())
 	return e
 }
