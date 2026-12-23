@@ -9,9 +9,7 @@ import (
 // Detect runs after MakeRaw. Never negotiate through a virtual child PTY,
 // redirected stream, or a console without VT processing already enabled.
 func Detect(in, out *os.File) *Session {
-	if in != os.Stdin || out != os.Stdout || os.Getenv("WT_SESSION") == "" ||
-		os.Getenv("HOSHI_TAB_CHILD") == "1" || os.Getenv("TERM") == "dumb" ||
-		os.Getenv("SSH_CONNECTION") != "" || os.Getenv("TMUX") != "" {
+	if in != os.Stdin || out != os.Stdout || !probeEnvironment() {
 		return nil
 	}
 	var i, o uint32
@@ -23,4 +21,11 @@ func Detect(in, out *os.File) *Session {
 		return nil
 	}
 	return New(out)
+}
+
+// Terminal markers allow a probe, not a presumption of protocol support.
+func probeEnvironment() bool {
+	return (os.Getenv("WT_SESSION") != "" || os.Getenv("TERM_PROGRAM") == "tern") &&
+		os.Getenv("HOSHI_TAB_CHILD") != "1" && os.Getenv("TERM") != "dumb" &&
+		os.Getenv("SSH_CONNECTION") == "" && os.Getenv("TMUX") == ""
 }
