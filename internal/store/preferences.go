@@ -20,36 +20,41 @@ const maxPreferencesBytes = 16 * 1024
 // RuntimePreferences contains validated runtime settings safe to persist in
 // the shared state directory. Model and UI language are stored elsewhere.
 type RuntimePreferences struct {
-	Provider            string   `json:"provider,omitempty"`
-	PiProvider          string   `json:"pi_provider,omitempty"`
-	Endpoint            string   `json:"endpoint,omitempty"`
-	CodexModel          string   `json:"codex_model,omitempty"`
-	XAIModel            string   `json:"xai_model,omitempty"`
-	Region              string   `json:"region,omitempty"`
-	Profile             string   `json:"profile,omitempty"`
-	Thinking            string   `json:"thinking,omitempty"`
-	ResponseTimeout     string   `json:"response_timeout,omitempty"`
-	MaxInput            int      `json:"max_input,omitempty"`
-	MaxOutput           *int     `json:"max_output,omitempty"`
-	SaveImages          *bool    `json:"save_images,omitempty"`
-	Stream              *bool    `json:"stream,omitempty"`
-	Tools               *bool    `json:"tools,omitempty"`
-	Eco                 *bool    `json:"eco,omitempty"`
-	LegacyQuery1Enabled *bool    `json:"query1_enabled,omitempty"`
-	VimMode             *bool    `json:"vim_mode,omitempty"`
-	RelativeNumber      *bool    `json:"relative_number,omitempty"`
-	ShowScrollbar       *bool    `json:"show_scrollbar,omitempty"`
-	CleanMode           *bool    `json:"clean_mode,omitempty"`
-	Style               string   `json:"style,omitempty"`
-	Harness             string   `json:"harness,omitempty"`
-	Theme               string   `json:"theme,omitempty"`
-	TabBarMode          string   `json:"tab_bar_mode,omitempty"`
-	MaxEdge             int      `json:"max_edge,omitempty"`
-	MaxBytes            int      `json:"max_bytes,omitempty"`
-	WebEnabled          *bool    `json:"web_enabled,omitempty"`
-	WebAddr             string   `json:"web_addr,omitempty"`
-	WebPiSessions       *bool    `json:"web_pi_sessions,omitempty"`
-	FavoriteModels      []string `json:"favorite_models,omitempty"`
+	Provider            string            `json:"provider,omitempty"`
+	PiProvider          string            `json:"pi_provider,omitempty"`
+	Endpoint            string            `json:"endpoint,omitempty"`
+	CodexModel          string            `json:"codex_model,omitempty"`
+	XAIModel            string            `json:"xai_model,omitempty"`
+	Region              string            `json:"region,omitempty"`
+	Profile             string            `json:"profile,omitempty"`
+	Thinking            string            `json:"thinking,omitempty"`
+	ResponseTimeout     string            `json:"response_timeout,omitempty"`
+	MaxInput            int               `json:"max_input,omitempty"`
+	MaxOutput           *int              `json:"max_output,omitempty"`
+	SaveImages          *bool             `json:"save_images,omitempty"`
+	Stream              *bool             `json:"stream,omitempty"`
+	Tools               *bool             `json:"tools,omitempty"`
+	Eco                 *bool             `json:"eco,omitempty"`
+	LegacyIndexEnabled  *bool             `json:"index_enabled,omitempty"`
+	LegacyQuery1Enabled *bool             `json:"query1_enabled,omitempty"`
+	LegacyShowToolCalls *bool             `json:"web_show_tool_calls,omitempty"`
+	VimMode             *bool             `json:"vim_mode,omitempty"`
+	RelativeNumber      *bool             `json:"relative_number,omitempty"`
+	ShowScrollbar       *bool             `json:"show_scrollbar,omitempty"`
+	CleanMode           *bool             `json:"clean_mode,omitempty"`
+	Style               string            `json:"style,omitempty"`
+	Harness             string            `json:"harness,omitempty"`
+	Theme               string            `json:"theme,omitempty"`
+	TabBarMode          string            `json:"tab_bar_mode,omitempty"`
+	MaxEdge             int               `json:"max_edge,omitempty"`
+	MaxBytes            int               `json:"max_bytes,omitempty"`
+	WebEnabled          *bool             `json:"web_enabled,omitempty"`
+	WebAutostart        *bool             `json:"web_autostart,omitempty"`
+	WebAddr             string            `json:"web_addr,omitempty"`
+	WebPiSessions       *bool             `json:"web_pi_sessions,omitempty"`
+	WebFlashMode        *bool             `json:"web_flash_mode,omitempty"`
+	LastSettingChoices  map[string]string `json:"last_setting_choices,omitempty"`
+	FavoriteModels      []string          `json:"favorite_models,omitempty"`
 }
 
 var profileRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
@@ -108,7 +113,9 @@ func (s Store) UpdateRuntimePreferences(update func(*RuntimePreferences) error) 
 	if err := update(&prefs); err != nil {
 		return errors.New("invalid runtime preferences update")
 	}
+	prefs.LegacyIndexEnabled = nil
 	prefs.LegacyQuery1Enabled = nil
+	prefs.LegacyShowToolCalls = nil
 	if err := validatePreferences(prefs); err != nil {
 		return errors.New("invalid runtime preferences")
 	}
@@ -154,6 +161,15 @@ func readPreferences(dir *os.File) (RuntimePreferences, error) {
 }
 
 func validatePreferences(p RuntimePreferences) error {
+	if len(p.LastSettingChoices) > 64 {
+		return errors.New("too many remembered setting choices")
+	}
+	for command, value := range p.LastSettingChoices {
+		if len(command) < 2 || len(command) > 64 || command[0] != '/' || strings.ContainsAny(command, "\x00\r\n") ||
+			value == "" || len(value) > 128 || strings.ContainsAny(value, "\x00\r\n") {
+			return errors.New("invalid remembered setting choice")
+		}
+	}
 	if len(p.FavoriteModels) > 200 {
 		return errors.New("too many favorite models")
 	}

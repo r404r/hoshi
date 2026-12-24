@@ -42,6 +42,9 @@ func run(args []string, in *os.File, out, stderr io.Writer) (exitCode int) {
 	if len(args) > 0 && args[0] == webServiceCommand {
 		return runInternalWebService(args[1:], out, stderr)
 	}
+	if len(args) > 0 && args[0] == webServiceAutostartCommand {
+		return runInternalWebServiceAutostart(args[1:], out, stderr)
+	}
 	if len(args) > 0 && args[0] == "auth" {
 		return runAuthWithInput(args[1:], in, out, stderr)
 	}
@@ -179,12 +182,36 @@ func run(args []string, in *os.File, out, stderr io.Writer) (exitCode int) {
 	}
 	prefix, id, qualified := strings.Cut(strings.TrimSpace(opt.Model), "/")
 	bedrockModel := qualified && (strings.EqualFold(prefix, "amazon-bedrock") || strings.EqualFold(prefix, "bedrock"))
+	var selectedPiProvider string
 	if bedrockModel {
 		if strings.TrimSpace(id) == "" || (opt.Provider != "" && opt.Provider != "bedrock") || opt.Endpoint != "" {
 			fmt.Fprintln(stderr, "Bedrock model requires a nonempty ID, --provider bedrock or no provider flag, and no --endpoint")
 			return 2
 		}
 		opt.Provider, opt.Model = "bedrock", strings.TrimSpace(id)
+	} else if opt.Endpoint == "" {
+		if models, loadErr := chat.LoadPiModels(); loadErr == nil {
+			if qualified && strings.TrimSpace(id) != "" && (opt.Provider == "" || strings.EqualFold(opt.Provider, prefix)) {
+				for _, m := range models {
+					if strings.EqualFold(m.Provider, prefix) && m.ID == strings.TrimSpace(id) {
+						selectedPiProvider = m.Provider
+						opt.Provider, opt.Model = "openai", m.ID
+						break
+					}
+				}
+			} else if opt.Provider != "" && opt.Provider != "bedrock" && opt.Provider != "openai" && opt.Provider != chat.NPUProvider && opt.Provider != chat.CodexProvider && opt.Provider != chat.XAIProvider {
+				for _, m := range models {
+					if strings.EqualFold(m.Provider, opt.Provider) && (opt.Model == "" || m.ID == strings.TrimSpace(opt.Model)) {
+						selectedPiProvider = m.Provider
+						opt.Provider = "openai"
+						if opt.Model == "" {
+							opt.Model = m.ID
+						}
+						break
+					}
+				}
+			}
+		}
 	}
 	theme.DiscoverNeovim()
 	if strings.HasPrefix(strings.TrimSpace(opt.Theme), theme.NeovimPrefix) {
@@ -199,6 +226,9 @@ func run(args []string, in *os.File, out, stderr io.Writer) (exitCode int) {
 	if err != nil {
 		fmt.Fprintln(stderr, clean(err.Error()))
 		return 1
+	}
+	if selectedPiProvider != "" {
+		cfg.PiProvider = selectedPiProvider
 	}
 	if startup.sessionDir != "" && !startup.noSession {
 		phase = time.Now()
@@ -1598,8 +1628,14 @@ func (a *app) dispatch(parts []terminal.Part) bool {
 	}()
 	var history []chat.Pair
 	for _, t := range a.session.Turns[min(max(a.session.ContextStart, 0), len(a.session.Turns)):] {
-		if (t.Status == "complete" || t.Status == "interrupted") && strings.TrimSpace(t.User) != "" && strings.TrimSpace(t.Assistant) != "" {
-			history = append(history, chat.Pair{User: t.User, Assistant: t.Assistant})
+		if (t.Status == "complete" || t.Status == "interrupted") && strings.TrimSpace(t.User) != "" {
+			assistant := t.Assistant
+			if t.Status == "interrupted" && strings.TrimSpace(assistant) == "" {
+				assistant = chat.InterruptedAssistantContext
+			}
+			if strings.TrimSpace(assistant) != "" {
+				history = append(history, chat.Pair{User: t.User, Assistant: assistant})
+			}
 		}
 	}
 	thinking := a.cfg.Thinking
@@ -2378,7 +2414,7 @@ func (a *app) dispatch(parts []terminal.Part) bool {
 		} else if a.cfg.History {
 			a.problem(a.prefs.SaveModel(a.session.Model))
 		}
-	} else if status == "interrupted" && answerShown {
+	} else if status == "interrupted" {
 		a.draft = nil
 	} else {
 		a.draft = parts
@@ -3040,6 +3076,9 @@ func (a *app) command(msg string) bool {
 		if !ok {
 			return true
 		}
+	}
+	if len(args) == 1 {
+		a.rememberSettingChoice(command, args[0])
 	}
 	switch command {
 	case "/mcp":

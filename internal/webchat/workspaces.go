@@ -66,6 +66,7 @@ func (s *Server) allSessions() ([]store.Session, error) {
 				continue
 			}
 			seen[item.ID] = true
+			item.Empty = len(item.Turns) == 0
 			item.Turns = nil
 			rows = append(rows, item)
 		}

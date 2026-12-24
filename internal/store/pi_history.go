@@ -56,12 +56,37 @@ func PiSessionView(manager *pisession.Manager) Session {
 			turnStarted, _ = time.Parse(time.RFC3339Nano, entry.Timestamp)
 			for _, block := range message.ContentBlocks() {
 				if block.Type == pimsg.BlockImage {
-					turn.Attachments = append(turn.Attachments, Attachment{Name: "image", Format: strings.TrimPrefix(block.MimeType, "image/")})
+					format := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(block.MimeType)), "image/")
+					ext := format
+					if ext == "jpeg" {
+						ext = "jpg"
+					}
+					name := "image"
+					if ext != "" {
+						name = "image." + ext
+					}
+					turn.Attachments = append(turn.Attachments, Attachment{
+						Name:   name,
+						Format: format,
+						Size:   len(block.Data) * 3 / 4,
+						Data:   block.Data,
+					})
 				}
 			}
 		case pimsg.RoleAssistant:
 			if turn == nil {
 				continue
+			}
+			for _, block := range message.ContentBlocks() {
+				if block.Type == pimsg.BlockThinking {
+					thought := strings.TrimSpace(block.Thinking)
+					if thought != "" {
+						if turn.Thinking != "" {
+							turn.Thinking += "\n\n"
+						}
+						turn.Thinking += thought
+					}
+				}
 			}
 			if text := message.Text(); text != "" {
 				if turn.Assistant != "" {
@@ -116,7 +141,10 @@ func PiSessionView(manager *pisession.Manager) Session {
 				for _, call := range calls {
 					batch.Calls = append(batch.Calls, ToolCallTrace{ID: call.ID, Name: call.Name, Arguments: string(call.Arguments), Pending: true})
 				}
+				turn.Parts = append(turn.Parts, TurnPart{Kind: TurnPartTools, Round: len(turn.ToolRounds)})
 				turn.ToolRounds = append(turn.ToolRounds, batch)
+			} else if text := message.Text(); text != "" {
+				turn.Parts = append(turn.Parts, TurnPart{Kind: TurnPartText, Text: text})
 			}
 		case pimsg.RoleToolResult:
 			if turn == nil || len(turn.ToolRounds) == 0 {
@@ -148,6 +176,10 @@ func (s Store) piManager(id string) (*pisession.Manager, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.piManagerWithCWD(id, cwd)
+}
+
+func (s Store) piManagerWithCWD(id, cwd string) (*pisession.Manager, error) {
 	options := pisession.NewSessionOptions{ID: id}
 	if s.Enabled {
 		manager, err := pisession.Create(cwd, s.PiDir, options)

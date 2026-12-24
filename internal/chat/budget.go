@@ -91,6 +91,13 @@ func EstimateMessageTokens(message pimsg.Message, skipImages bool) int {
 	return int(size)
 }
 
+// EstimateTextTokens approximates the token count for a text fragment without
+// contacting the provider tokenizer. It is used for partial responses when a
+// streaming provider has not emitted its final usage record yet.
+func EstimateTextTokens(text string) int {
+	return int(textTokens(text))
+}
+
 func textTokens(text string) uint64 {
 	var ascii, tokens uint64
 	for _, r := range text {

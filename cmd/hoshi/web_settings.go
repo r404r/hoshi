@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"os"
 	"strings"
 	"time"
 
@@ -48,6 +49,9 @@ func (a *app) restartWebService() error {
 		return errors.New("web service requires a configured model")
 	}
 	state, err := readWebServiceState(a.cfg)
+	if errors.Is(err, os.ErrNotExist) {
+		return a.setWebServiceEnabled(true)
+	}
 	if err != nil {
 		return err
 	}
@@ -55,9 +59,20 @@ func (a *app) restartWebService() error {
 		return err
 	}
 	deadline := time.Now().Add(7 * time.Second)
-	for isOwnedWebService(state) {
+	for isWebServiceProcess(state) {
 		if time.Now().After(deadline) {
-			return errors.New("web service did not stop in time")
+			process, findErr := os.FindProcess(state.PID)
+			if findErr == nil {
+				_ = process.Kill()
+			}
+			killDeadline := time.Now().Add(2 * time.Second)
+			for isWebServiceProcess(state) && time.Now().Before(killDeadline) {
+				time.Sleep(25 * time.Millisecond)
+			}
+			if isWebServiceProcess(state) {
+				return errors.New("web service did not stop in time")
+			}
+			break
 		}
 		time.Sleep(25 * time.Millisecond)
 	}

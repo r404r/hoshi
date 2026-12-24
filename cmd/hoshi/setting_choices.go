@@ -40,6 +40,31 @@ func (a *app) modelConfigSourceLabel() string {
 	}
 }
 
+func (a *app) rememberedSettingInitial(command string, values []string, fallback int) int {
+	prefs, err := a.prefs.RuntimePreferences()
+	if err != nil {
+		return fallback
+	}
+	if index := slices.Index(values, prefs.LastSettingChoices[command]); index >= 0 {
+		return index
+	}
+	return fallback
+}
+
+func (a *app) rememberSettingChoice(command, value string) {
+	_, _, values, _ := a.settingOptions(command)
+	if !slices.Contains(values, value) {
+		return
+	}
+	a.problem(a.prefs.UpdateRuntimePreferences(func(p *store.RuntimePreferences) error {
+		if p.LastSettingChoices == nil {
+			p.LastSettingChoices = make(map[string]string)
+		}
+		p.LastSettingChoices[command] = value
+		return nil
+	}))
+}
+
 // settingsChoices stores the command to run in each choice's Search field.
 func (a *app) settingsChoices() []terminal.Choice {
 	model := a.effectiveModel()
@@ -131,6 +156,14 @@ func (a *app) settingOptions(command string) (title string, labels, values []str
 		initial = slices.Index(values, pisession.ModelsConfigSource())
 	case "/web":
 		title = a.webServiceStatus()
+		values = []string{"start", "stop", "restart", "status"}
+		labels = []string{
+			"start · " + a.tr("开启", "Start", "開始"),
+			"stop · " + a.tr("关闭", "Stop", "停止"),
+			"restart · " + a.tr("重新启动", "Restart", "再起動"),
+			"status · " + a.tr("查看状态", "Status", "状態を確認"),
+		}
+		initial = 3
 	case "/style":
 		current := a.cfg.Style
 		if current == "" {
@@ -153,6 +186,9 @@ func (a *app) settingOptions(command string) (title string, labels, values []str
 			labels[i] = fmt.Sprintf("%s · %s", name, a.themeLabel(name))
 		}
 		initial = slices.Index(values, current)
+	}
+	if len(values) > 0 {
+		initial = a.rememberedSettingInitial(command, values, initial)
 	}
 	return title, labels, values, initial
 }

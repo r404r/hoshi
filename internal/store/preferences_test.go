@@ -167,3 +167,53 @@ func TestRuntimePreferencesConcurrentUpdatesDoNotLoseFields(t *testing.T) {
 		t.Fatalf("concurrent updates lost data: %#v, %v", got, err)
 	}
 }
+
+func TestRuntimePreferencesAcceptsAndClearsLegacyIndexEnabled(t *testing.T) {
+	st := Store{Root: filepath.Join(t.TempDir(), "state"), Enabled: true}
+	if err := os.MkdirAll(st.Root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(st.Root, preferencesName), `{"provider":"openai","index_enabled":true}`)
+	got, err := st.RuntimePreferences()
+	if err != nil || got.Provider != "openai" {
+		t.Fatalf("legacy index_enabled failed to load: %#v, %v", got, err)
+	}
+	if err := st.UpdateRuntimePreferences(func(p *RuntimePreferences) error {
+		p.Style = "brief"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(st.Root, preferencesName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "index_enabled") {
+		t.Fatalf("legacy index_enabled was not cleared: %s", data)
+	}
+}
+
+func TestRuntimePreferencesAcceptsAndClearsLegacyShowToolCalls(t *testing.T) {
+	st := Store{Root: filepath.Join(t.TempDir(), "state"), Enabled: true}
+	if err := os.MkdirAll(st.Root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(st.Root, preferencesName), `{"provider":"openai","web_show_tool_calls":true}`)
+	got, err := st.RuntimePreferences()
+	if err != nil || got.Provider != "openai" {
+		t.Fatalf("legacy web_show_tool_calls failed to load: %#v, %v", got, err)
+	}
+	if err := st.UpdateRuntimePreferences(func(p *RuntimePreferences) error {
+		p.Style = "brief"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(st.Root, preferencesName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "web_show_tool_calls") {
+		t.Fatalf("legacy web_show_tool_calls was not cleared: %s", data)
+	}
+}

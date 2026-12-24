@@ -114,3 +114,31 @@ func TestForcedCutInSingleToolTurn(t *testing.T) {
 		t.Fatal("lone user prompt must be preserved")
 	}
 }
+
+func TestPiConversationIsolatedKeepsPersistenceWithoutContext(t *testing.T) {
+	m, err := pisession.InMemory(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.AppendMessage(pimsg.UserMessage("older prompt", nil, 1)); err != nil {
+		t.Fatal(err)
+	}
+	request := chat.Request{}
+	p := PiConversation{Session: m, Isolated: true}
+	p.Bind(&request)
+	if len(request.Context) != 0 || request.ProjectContext != nil {
+		t.Fatalf("isolated Pi request has prior context: context=%d project=%t", len(request.Context), request.ProjectContext != nil)
+	}
+	current := pimsg.UserMessage("fresh prompt", nil, 2)
+	if err := request.OnMessage(current); err != nil {
+		t.Fatal(err)
+	}
+	project := m.Project().Messages
+	if len(project) != 2 || project[1].Text() != "fresh prompt" {
+		t.Fatalf("isolated Pi prompt was not persisted: %#v", project)
+	}
+	changed, err := p.CompactIfNeeded(context.Background(), chat.Request{Text: "fresh prompt"})
+	if changed || err != nil {
+		t.Fatalf("isolated Pi request attempted compaction: changed=%t err=%v", changed, err)
+	}
+}

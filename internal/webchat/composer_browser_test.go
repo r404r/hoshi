@@ -16,7 +16,8 @@ import (
 
 func TestComposerBrowser(t *testing.T) {
 	script := `(async()=>{
- await browserWait(()=>current==='local');
+ await browserWait(()=>conversations.some(s=>s.id==='local'));
+ await openSession('local');
  const t=document.querySelector('#message'), b=document.querySelector('#composerExpand');
  const expected=new URLSearchParams(location.search);
  if(innerWidth!==Number(expected.get('width'))||innerHeight!==Number(expected.get('height')))throw Error('viewport '+innerWidth+'x'+innerHeight);
@@ -27,10 +28,12 @@ func TestComposerBrowser(t *testing.T) {
  if(b.getAttribute('aria-expanded')!=='true')throw Error('composition escape collapsed editor');
  const dt=new DataTransfer();for(let i=0;i<30;i++)dt.items.add(new File(['x'],'draft-'+i+'.txt',{type:'text/plain'}));document.querySelector('#upload').files=dt.files;document.querySelector('#upload').dispatchEvent(new Event('change'));await fileQueue;
  t.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
- const files=document.querySelector('#files'),actions=document.querySelector('.actions');
+ const files=document.querySelector('#files'),actions=document.querySelector('.actions'),attach=document.querySelector('#attach');
  if(b.getAttribute('aria-expanded')!=='false'||!files.textContent.includes('draft-0.txt')||t.value.split('\n').length!==80)throw Error('collapse draft');
- const fr=files.getBoundingClientRect(),br=b.getBoundingClientRect(),ar=actions.getBoundingClientRect();
+ const fr=files.getBoundingClientRect(),br=b.getBoundingClientRect(),ar=actions.getBoundingClientRect(),tr=t.getBoundingClientRect(),atr=attach.getBoundingClientRect();
  if(br.top<fr.bottom)throw Error('expand button overlaps attachments');
+ if(atr.top<tr.bottom-1)throw Error('attach button overlaps textarea');
+ if(getComputedStyle(document.querySelector('#workspacePath')).direction!=='ltr'||getComputedStyle(document.querySelector('#workspacePath')).textAlign!=='center')throw Error('workspace path must stay ltr and centered');
  if(innerWidth<=700&&(files.scrollHeight<=files.clientHeight||ar.top<0||ar.bottom>innerHeight))throw Error('mobile attachment layout');
  const remove=files.querySelector('.chip-remove'),rr=remove.getBoundingClientRect();
  if(document.elementFromPoint(rr.left+rr.width/2,rr.top+rr.height/2)!==remove)throw Error('attachment button covered');
@@ -85,9 +88,22 @@ func webChatBrowserPage(script string, api http.Handler) http.Handler {
 	})
 }
 
+func findChrome() (string, error) {
+	for _, candidate := range []string{
+		"google-chrome",
+		"chromium",
+		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+	} {
+		if path, err := exec.LookPath(candidate); err == nil {
+			return path, nil
+		}
+	}
+	return "", exec.ErrNotFound
+}
+
 func runBrowserPage(t *testing.T, pageURL string, width, height int, handler http.Handler) {
 	t.Helper()
-	chrome, err := exec.LookPath("google-chrome")
+	chrome, err := findChrome()
 	if err != nil {
 		t.Skip("Chrome unavailable")
 	}

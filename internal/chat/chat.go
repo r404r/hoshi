@@ -55,6 +55,10 @@ func (u Usage) ContextTokens() int {
 // Pair is a complete user/assistant turn. History is ordered oldest first.
 type Pair struct{ User, Assistant string }
 
+// InterruptedAssistantContext keeps a user prompt in the next request when
+// generation stopped before the model produced visible assistant text.
+const InterruptedAssistantContext = "[The previous response was interrupted before a visible answer was produced.]"
+
 type ToolDefinition struct {
 	Name, Description string
 	Sequential        bool
