@@ -76,7 +76,7 @@ Explicit settings override these defaults. To tune just one model, add a top-lev
 }
 ```
 
-When a service such as llama.cpp rejects a request for exceeding its context window, Hoshi can relax retention and retry once after a successful summary. Completed tools are not run again by this retry. Set `compaction.enabled` to `false` to disable automatic compaction and recovery. Manual compaction remains available. The summary request and retained messages must still fit the model window. If a single file or tool result is too large, request smaller sections or start a new session.
+During a send, automatic compaction summarizes only earlier history. It keeps the current prompt and its images, queued messages, and completed tool calls and results. When a service such as llama.cpp rejects a request for exceeding its context window, Hoshi can relax retention and retry once after a successful summary. If there is no older history to summarize or the retained messages still exceed the window, Hoshi reports the context limit and keeps the session. If a single file or tool result is too large, request smaller sections or start a new session. Set `compaction.enabled` to `false` to disable automatic compaction and recovery. Manual compaction remains available.
 
 ## Output token limits
 

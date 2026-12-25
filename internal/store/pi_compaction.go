@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -73,10 +74,10 @@ func piStartsTurn(role string) bool {
 
 // piCompactionCut follows the projected cut points in Pi. Only entries
 // that can stand at the start of a retained range are candidates.
-func piCompactionCut(entries []pisession.ProjectedEntry, start, budget int, force bool) (cut, turnStart int) {
+func piCompactionCut(entries []pisession.ProjectedEntry, start, lastCut, budget int, force bool) (cut, turnStart int) {
 	var candidates []int
 	lastTurn := -1
-	for i := start; i < len(entries); i++ {
+	for i := start; i <= lastCut; i++ {
 		if entries[i].Entry.Type == pisession.TypeCompaction {
 			continue
 		}
@@ -111,7 +112,8 @@ func piCompactionCut(entries []pisession.ProjectedEntry, start, budget int, forc
 		}
 	}
 	// If the normal retention target keeps everything, preserve the latest
-	// turn. A single long tool loop can instead split at an assistant boundary.
+	// turn. Outside an active send a long tool loop can instead split at an
+	// assistant boundary.
 	if force && cut == candidates[0] && len(candidates) > 1 {
 		cut = lastTurn
 		if cut <= candidates[0] {
@@ -182,10 +184,12 @@ type PiConversation struct {
 	Settings        PiRunSettings
 	EstimateRequest bool
 	Isolated        bool
+	firstPromptID   string
 }
 
 // Bind persists messages and supplies the latest projection for each request.
-func (p PiConversation) Bind(req *chat.Request) {
+func (p *PiConversation) Bind(req *chat.Request) {
+	p.firstPromptID = ""
 	req.Retry = p.Settings.RetryPolicy()
 	if p.Isolated {
 		req.Context = nil
@@ -197,8 +201,16 @@ func (p PiConversation) Bind(req *chat.Request) {
 	var assistantID string
 	req.OnMessage = func(message pimsg.Message) error {
 		id, err := p.Session.AppendMessage(message)
-		if err == nil && message.Role == pimsg.RoleAssistant {
-			assistantID = id
+		if err == nil {
+			switch message.Role {
+			case pimsg.RoleUser:
+				// Queued prompts belong to the same send and cannot move its boundary.
+				if p.firstPromptID == "" {
+					p.firstPromptID = id
+				}
+			case pimsg.RoleAssistant:
+				assistantID = id
+			}
 		}
 		return err
 	}
@@ -221,7 +233,11 @@ func (p PiConversation) Bind(req *chat.Request) {
 		}
 		// A provider rejection can precede our estimate, especially when
 		// the model window is unknown. Keep the one-retry limit in chat.
-		return p.compact(ctx, *req, overflow)
+		changed, err := p.compact(ctx, *req, overflow, p.firstPromptID)
+		if overflow && !changed && err == nil {
+			return false, fmt.Errorf("cannot compact older history while preserving the current send: %w", result.Err)
+		}
+		return changed, err
 	}
 }
 
@@ -248,20 +264,20 @@ func (p PiConversation) CompactIfNeeded(ctx context.Context, req chat.Request) (
 	if used <= max(0, p.Window-reserve) {
 		return false, nil
 	}
-	return p.Compact(ctx, req)
+	return p.compact(ctx, req, false, p.firstPromptID)
 }
 
 // Compact summarizes older entries and appends a Pi compaction boundary.
 func (p PiConversation) Compact(ctx context.Context, source chat.Request) (bool, error) {
-	return p.compact(ctx, source, false)
+	return p.compact(ctx, source, false, "")
 }
 
 // ForceCompact relaxes the recent-history target for one attempt only.
 func (p PiConversation) ForceCompact(ctx context.Context, source chat.Request) (bool, error) {
-	return p.compact(ctx, source, true)
+	return p.compact(ctx, source, true, "")
 }
 
-func (p PiConversation) compact(ctx context.Context, source chat.Request, force bool) (bool, error) {
+func (p PiConversation) compact(ctx context.Context, source chat.Request, force bool, keepFrom string) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
@@ -278,7 +294,16 @@ func (p PiConversation) compact(ctx context.Context, source chat.Request, force 
 		start++
 	}
 	_, recent := p.Settings.compactionTokens(source.Provider, source.Model, p.Window)
-	cut, turnStart := piCompactionCut(projected.Entries, start, recent, force)
+	lastCut := len(projected.Entries) - 1
+	if keepFrom != "" {
+		lastCut = slices.IndexFunc(projected.Entries, func(entry pisession.ProjectedEntry) bool {
+			return entry.Entry.ID == keepFrom
+		})
+		if lastCut <= start {
+			return false, nil
+		}
+	}
+	cut, turnStart := piCompactionCut(projected.Entries, start, lastCut, recent, force)
 	if cut <= start || cut >= len(projected.Entries) {
 		return false, nil
 	}

@@ -32,7 +32,6 @@ func TestCompactForcePTY(t *testing.T) {
 	defer backend.Close()
 	p := newDraftTabPTY(t, backend.URL)
 	p.start()
-	p.waitText("›")
 	p.keys("i")
 	p.typeText("first question")
 	p.keys("Enter")
