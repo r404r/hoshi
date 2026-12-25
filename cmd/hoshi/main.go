@@ -3348,6 +3348,7 @@ func (a *app) command(msg string) bool {
 				a.problem(e)
 				break
 			}
+			sessions = slices.DeleteFunc(sessions, func(s store.Session) bool { return s.ExternalPi })
 			s, ok = a.pickSession(a.tr("选择要删除的会话", "Choose a session to delete", "削除する会話を選択"), sessions, true)
 		} else if len(args) == 1 {
 			s, e = a.findWorkspaceSession(args[0])
@@ -3360,6 +3361,10 @@ func (a *app) command(msg string) bool {
 			break
 		}
 		if !ok {
+			break
+		}
+		if s.ExternalPi {
+			a.problem(errors.New("external Pi sessions are read-only"))
 			break
 		}
 		if a.editor != nil && !a.confirm(a.tr("删除会话 ", "Delete session ", "会話を削除 ")+s.Name+" ("+s.ID+")?", a.tr("删除", "Delete", "削除")) {

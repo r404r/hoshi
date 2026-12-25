@@ -213,12 +213,21 @@ func TestDeleteBrowser(t *testing.T) {
 (async()=>{try{
  const realFetch=window.fetch;window.fetch=async(...args)=>{const response=await realFetch(...args);if(args[1]?.method==='DELETE'&&response.status===204)return new Response(JSON.stringify({warning:'cleanup_failed'}),{status:200,headers:{'Content-Type':'application/json'}});return response};
  const wait=async f=>{for(let i=0;i<300;i++){if(f())return;await new Promise(r=>setTimeout(r,20))}throw Error('timeout')};
- const openDelete=()=>{document.querySelector('.session-menu-trigger').click();document.querySelector('.floating-menu button.menu-danger').click()};
+ const openDelete=()=>document.querySelector('.session-delete').click();
  await wait(()=>document.querySelector('.session-menu-trigger'));
+ const pi={id:'pi-test.jsonl',name:'Pi source',source:'pi'};
+ const saved=[current,activeSession];
+ current=pi.id;activeSession=pi;
+ document.querySelector('#topMore').click();
+ const menu=document.querySelector('.floating-menu');
+ if(!menu || !menu.textContent.includes(tr('export')) || menu.querySelector('.menu-danger'))throw Error('Pi top menu');
+ closeFloatingMenu();
+ if(sessionRow(pi).querySelector('.session-delete') || sessionMenuItems(pi).some(item=>item.danger))throw Error('Pi row');
+ [current,activeSession]=saved;
  openDelete(); await wait(()=>document.querySelector('.dialog-box'));
- document.querySelector('.dialog-actions button').click(); if(!document.querySelector('.session-menu-trigger'))throw Error('cancel removed session');
+ document.querySelector('.dialog-box .dialog-actions button').click(); if(!document.querySelector('.session-menu-trigger'))throw Error('cancel removed session');
  openDelete(); await wait(()=>document.querySelector('.dialog-box'));
- document.querySelector('.dialog-actions button[type=submit]').click();
+ document.querySelector('.dialog-box .dialog-actions button[type=submit]').click();
  await wait(()=>!document.querySelector('#list').textContent.includes('Browser delete target') && !document.querySelector('#title').textContent.includes('Browser delete target'));
  await wait(()=>document.querySelector('#error').textContent.includes('some files could not be cleaned up'));
  document.body.dataset.browserTest='passed';
@@ -255,6 +264,9 @@ func TestDeleteBrowser(t *testing.T) {
 		t.Fatalf("chrome: %v %s", err, stderr.String())
 	}
 	if !bytes.Contains(out, []byte(`data-browser-test="passed"`)) {
+		if i := bytes.Index(out, []byte(`data-browser-test="`)); i >= 0 {
+			t.Fatalf("browser test failed: %.100s", out[i:])
+		}
 		t.Fatalf("browser test failed: result missing")
 	}
 	if _, err = history.Load(session.ID); !errors.Is(err, os.ErrNotExist) {

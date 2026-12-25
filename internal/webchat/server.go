@@ -646,7 +646,7 @@ func (s *Server) updateSession(w http.ResponseWriter, r *http.Request) {
 func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if strings.HasPrefix(id, "pi-") {
-		s.deleteExternalPiSession(w, id)
+		writeError(w, http.StatusForbidden, "Pi Agent sessions are read-only")
 		return
 	}
 	session, unlock := s.lockConversation(w, id)

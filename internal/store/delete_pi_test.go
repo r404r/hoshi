@@ -87,6 +87,7 @@ func TestDeleteExactPiSelection(t *testing.T) {
 		{ID: first.ID(), ListPath: filepath.Join(t.TempDir(), "outside.jsonl")},
 		{ID: "wrong", ListPath: first.Path()},
 		{ID: external.ID(), ListPath: external.Path()},
+		{ID: first.ID(), ListPath: first.Path(), ExternalPi: true},
 	} {
 		if err := s.DeleteExact(sel); err == nil {
 			t.Fatalf("accepted unsafe selection %+v", sel)

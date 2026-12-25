@@ -33,6 +33,9 @@ func (s Store) DeleteExact(selected Session) error {
 	if !s.Enabled {
 		return errors.New("history is disabled")
 	}
+	if selected.ExternalPi {
+		return errors.New("external Pi sessions are read-only")
+	}
 	if s.PiDir == "" {
 		if !validID(selected.ID) {
 			return errors.New("invalid full session ID")
@@ -62,37 +65,6 @@ func (s Store) DeleteExact(selected Session) error {
 	resumeCacheMu.Lock()
 	defer resumeCacheMu.Unlock()
 	if err := pisession.DeleteExact(s.PiDir, path, selected.ID, piOwnerType); err != nil {
-		return err
-	}
-	if cache := resumeCachePath(path); cache != "" {
-		if err := os.Remove(cache); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return &DeleteCacheError{Err: err}
-		}
-	}
-	return nil
-}
-
-// DeleteExternalPi removes a read-only Pi Agent session file from a managed Pi root.
-func (s Store) DeleteExternalPi(selected Session) error {
-	if !s.Enabled {
-		return errors.New("history is disabled")
-	}
-	if s.PiDir == "" {
-		return errors.New("Pi history is unavailable")
-	}
-	path := selected.ListPath
-	if selected.Pi != nil {
-		if path != "" && filepath.Clean(path) != filepath.Clean(selected.Pi.Path()) {
-			return errors.New("conflicting session paths")
-		}
-		path = selected.Pi.Path()
-	}
-	if path == "" {
-		return errors.New("missing session path")
-	}
-	resumeCacheMu.Lock()
-	defer resumeCacheMu.Unlock()
-	if err := pisession.DeletePiAgent(s.PiDir, path, selected.ID); err != nil {
 		return err
 	}
 	if cache := resumeCachePath(path); cache != "" {

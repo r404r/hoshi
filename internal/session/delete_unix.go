@@ -19,20 +19,8 @@ import (
 // Unix advisory locks do not stop non-cooperating processes: a process with
 // directory write access can replace the entry after the final identity check
 // and before unlinkat, potentially causing a different entry to be removed.
-// DeletePiAgent removes a Pi Agent session file without requiring a Hoshi owner marker.
-func DeletePiAgent(root, path, id string) error {
-	return deleteSessionFile(root, path, id, "", false)
-}
-
 func DeleteExact(root, path, id, owner string) error {
-	if owner == "" {
-		return errors.New("missing session selection")
-	}
-	return deleteSessionFile(root, path, id, owner, true)
-}
-
-func deleteSessionFile(root, path, id, owner string, requireOwner bool) error {
-	if root == "" || path == "" || id == "" {
+	if root == "" || path == "" || id == "" || owner == "" {
 		return errors.New("missing session selection")
 	}
 	root, err := filepath.Abs(root)
@@ -89,23 +77,21 @@ func deleteSessionFile(root, path, id, owner string, requireOwner bool) error {
 	if json.Unmarshal(scanner.Bytes(), &header) != nil || header.Type != "session" || header.ID != id {
 		return errors.New("session identity changed")
 	}
-	if requireOwner {
-		owned := false
-		for scanner.Scan() {
-			var entry Entry
-			if json.Unmarshal(scanner.Bytes(), &entry) != nil {
-				return errors.New("invalid session record")
-			}
-			if entry.Type == TypeCustom && entry.CustomType == owner {
-				owned = true
-			}
+	owned := false
+	for scanner.Scan() {
+		var entry Entry
+		if json.Unmarshal(scanner.Bytes(), &entry) != nil {
+			return errors.New("invalid session record")
 		}
-		if err := scanner.Err(); err != nil {
-			return err
+		if entry.Type == TypeCustom && entry.CustomType == owner {
+			owned = true
 		}
-		if !owned {
-			return errors.New("session is read-only")
-		}
+	}
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+	if !owned {
+		return errors.New("session is read-only")
 	}
 	if err = unix.Fstatat(fd, filepath.Base(path), &current, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 		return err

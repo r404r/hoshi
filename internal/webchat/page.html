@@ -11288,6 +11288,7 @@ async function performSessionAction(id, action) {
     }
     showToast(tr('toastRenamed'));
   } else if (action === 'delete') {
+    if (s.source === 'pi') return;
     if (!await askDialog(tr('delete') + ' «' + (s.name || tr('unnamed')) + '»?', null, true)) return;
     const deletion = await api('/api/sessions/' + encodeURIComponent(id), { method: 'DELETE' });
     clearDraftFor(id);
@@ -12024,16 +12025,17 @@ function sessionRow(s, opts = {}) {
       void sessionAction(s.id, 'pin');
     };
     actions.append(pinBtn);
+    const delBtn = node('button', 'session-delete');
+    delBtn.type = 'button';
+    delBtn.innerHTML = ICONS.trash;
+    nameControl(delBtn, tr('delete'));
+    delBtn.onclick = ev => {
+      ev.stopPropagation();
+      ev.preventDefault();
+      void sessionAction(s.id, 'delete');
+    };
+    actions.append(delBtn);
   }
-  const delBtn = node('button', 'session-delete');
-  delBtn.type = 'button';
-  delBtn.innerHTML = ICONS.trash;
-  nameControl(delBtn, tr('delete'));
-  delBtn.onclick = ev => {
-    ev.stopPropagation();
-    ev.preventDefault();
-    void sessionAction(s.id, 'delete');
-  };
   const trigger = node('button', 'session-menu-trigger');
   trigger.type = 'button';
   trigger.innerHTML = ICONS.dots;
@@ -12042,7 +12044,7 @@ function sessionRow(s, opts = {}) {
     ev.stopPropagation();
     toggleFloatingMenu(trigger, sessionMenuItems(s));
   };
-  actions.append(delBtn, trigger);
+  actions.append(trigger);
   row.append(e, actions);
   return row;
 }
@@ -14394,8 +14396,6 @@ $('topMore').onclick = ev => {
     items.push(
       { icon: ICONS.link, label: tr('copyLink'), onClick: () => navigator.clipboard?.writeText(new URL(sessionHref(current), location.origin).href).then(() => showToast(tr('linkCopied'))).catch(() => {}) },
       { icon: ICONS.export, label: tr('export'), onClick: () => sessionAction(current, 'export') },
-      'divider',
-      { icon: ICONS.trash, label: tr('delete'), danger: true, onClick: () => sessionAction(current, 'delete') },
       'divider'
     );
   }
