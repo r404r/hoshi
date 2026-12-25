@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
 	"time"
 
@@ -37,9 +36,7 @@ func webServiceProcessInfo(state webServiceState) (struct{ ExecutablePath, Comma
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	script := fmt.Sprintf("Get-CimInstance Win32_Process -Filter 'ProcessId = %d' | Select-Object ExecutablePath,CommandLine | ConvertTo-Json -Compress", state.PID)
-	query := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
-	subprocess.Isolate(query)
-	data, err := query.Output()
+	data, err := subprocess.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script).Output()
 	if err != nil {
 		return struct{ ExecutablePath, CommandLine string }{}, false
 	}

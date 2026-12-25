@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"os/signal"
 	"time"
 
@@ -137,14 +136,13 @@ func launchReplacementWebService(launch webServiceLaunch) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(webServiceExecutable(), webServiceCommand, launch.Settings.WebAddr)
+	cmd := subprocess.Command(webServiceExecutable(), webServiceCommand, launch.Settings.WebAddr)
 	detachWebServiceProcess(cmd)
 	cmd.Stdin = bytes.NewReader(payload)
 	ready, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
 	}
-	subprocess.Isolate(cmd)
 	if err := cmd.Start(); err != nil {
 		return err
 	}

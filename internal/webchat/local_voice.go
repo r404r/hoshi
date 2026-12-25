@@ -556,9 +556,9 @@ func (v *LocalVoice) ensureVoicevoxServer(ctx context.Context, endpoint string) 
 
 	cmd := exec.Command(runBin, "--host", "127.0.0.1", "--port", port)
 	cmd.Dir = filepath.Dir(runBin)
+	subprocess.Isolate(cmd)
 	var stderrBuf bytes.Buffer
 	cmd.Stderr = &stderrBuf
-	subprocess.Isolate(cmd)
 	if err := cmd.Start(); err != nil {
 		return "", err
 	}
@@ -906,9 +906,7 @@ func (v *LocalVoice) SetupTarget(ctx context.Context, target string, onProgress 
 		}); err != nil {
 			return err
 		}
-		uvCmd := exec.CommandContext(ctx, uvPath, "pip", "uninstall", "--python", py, "unidic")
-		subprocess.Isolate(uvCmd)
-		_ = uvCmd.Run()
+		_ = subprocess.CommandContext(ctx, uvPath, "pip", "uninstall", "--python", py, "unidic").Run()
 		emit("done", "MLX-Audio (Qwen3-TTS & Kokoro-82M) installed! Select Qwen3-TTS or Kokoro and click Test Voice.")
 		return nil
 
@@ -1088,22 +1086,19 @@ func (v *LocalVoice) installVoicevoxEngine(ctx context.Context, emit func(step, 
 		return fmt.Errorf("extracted VOICEVOX archive did not contain the 'run' binary")
 	}
 	_ = os.Chmod(runBin, 0755)
-	xattr := exec.Command("xattr", "-dr", "com.apple.quarantine", destDir)
-	subprocess.Isolate(xattr)
-	_ = xattr.Run()
+	_ = subprocess.Command("xattr", "-dr", "com.apple.quarantine", destDir).Run()
 	emit("voicevox", "Installed VOICEVOX Engine at "+runBin)
 	return nil
 }
 
 func runCommandStream(ctx context.Context, bin string, args []string, onLine func(string)) error {
-	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Env = append(os.Environ(), "HOMEBREW_NO_AUTO_UPDATE=1")
+	cmd := subprocess.CommandContext(ctx, bin, args...)
+	cmd.Env = append(cmd.Env, "HOMEBREW_NO_AUTO_UPDATE=1")
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
 	}
 	cmd.Stderr = cmd.Stdout
-	subprocess.Isolate(cmd)
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -1256,10 +1251,9 @@ func (v *LocalVoice) ensureWhisperServer(ctx context.Context, modelPath string) 
 	_ = ln.Close()
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
 
-	cmd := exec.Command(serverBin, "--host", "127.0.0.1", "--port", fmt.Sprint(port), "-m", modelPath, "-l", "auto", "-t", "4")
+	cmd := subprocess.Command(serverBin, "--host", "127.0.0.1", "--port", fmt.Sprint(port), "-m", modelPath, "-l", "auto", "-t", "4")
 	var stderrBuf bytes.Buffer
 	cmd.Stderr = &stderrBuf
-	subprocess.Isolate(cmd)
 	if err := cmd.Start(); err != nil {
 		return "", err
 	}
@@ -1337,13 +1331,12 @@ func (v *LocalVoice) ensureMLXAudioServer(ctx context.Context) (string, error) {
 
 	var cmd *exec.Cmd
 	if strings.HasSuffix(pyOrBin, "mlx_audio.server") {
-		cmd = exec.Command(pyOrBin, "--host", "127.0.0.1", "--port", fmt.Sprint(port))
+		cmd = subprocess.Command(pyOrBin, "--host", "127.0.0.1", "--port", fmt.Sprint(port))
 	} else {
-		cmd = exec.Command(pyOrBin, "-m", "mlx_audio.server", "--host", "127.0.0.1", "--port", fmt.Sprint(port))
+		cmd = subprocess.Command(pyOrBin, "-m", "mlx_audio.server", "--host", "127.0.0.1", "--port", fmt.Sprint(port))
 	}
 	var stderrBuf bytes.Buffer
 	cmd.Stderr = &stderrBuf
-	subprocess.Isolate(cmd)
 	if err := cmd.Start(); err != nil {
 		return "", err
 	}
@@ -1444,9 +1437,7 @@ func (v *LocalVoice) TranscribeLang(ctx context.Context, audio []byte, _ string,
 		}
 		wavPath := input.Name() + ".wav"
 		defer os.Remove(wavPath)
-		ffmpeg := exec.CommandContext(ctx, ffmpegPath, "-nostdin", "-v", "error", "-y", "-i", input.Name(), "-ar", "16000", "-ac", "1", wavPath)
-		subprocess.Isolate(ffmpeg)
-		if out, err := ffmpeg.CombinedOutput(); err != nil {
+		if out, err := subprocess.CommandContext(ctx, ffmpegPath, "-nostdin", "-v", "error", "-y", "-i", input.Name(), "-ar", "16000", "-ac", "1", wavPath).CombinedOutput(); err != nil {
 			return "", fmt.Errorf("convert recorded audio: %s", strings.TrimSpace(string(out)))
 		}
 		var errRead error
@@ -1480,8 +1471,7 @@ func (v *LocalVoice) TranscribeLang(ctx context.Context, audio []byte, _ string,
 	if err = wavFile.Close(); err != nil {
 		return "", err
 	}
-	cmd := exec.CommandContext(ctx, whisperPath, "-m", modelPath, "-f", wavFile.Name(), "-l", wLang, "-nt", "-np", "-t", "4")
-	subprocess.Isolate(cmd)
+	cmd := subprocess.CommandContext(ctx, whisperPath, "-m", modelPath, "-f", wavFile.Name(), "-l", wLang, "-nt", "-np", "-t", "4")
 	var diagnostics bytes.Buffer
 	cmd.Stderr = &diagnostics
 	out, err := cmd.Output()
@@ -1685,8 +1675,7 @@ func (v *LocalVoice) SpeakLangDetailed(ctx context.Context, text, lang string) (
 		path := f.Name()
 		f.Close()
 		defer os.Remove(path)
-		cmd := exec.CommandContext(ctx, piperPath, "-m", v.PiperModel, "-c", v.PiperConfig, "-f", path)
-		subprocess.Isolate(cmd)
+		cmd := subprocess.CommandContext(ctx, piperPath, "-m", v.PiperModel, "-c", v.PiperConfig, "-f", path)
 		cmd.Stdin = strings.NewReader(text)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return nil, "", fmt.Errorf("piper: %s", strings.TrimSpace(string(out)))
@@ -1878,9 +1867,7 @@ func selectMacSayVoice(ctx context.Context, sayBin, lang string) string {
 	default:
 		return ""
 	}
-	say := exec.CommandContext(ctx, sayBin, "-v", "?")
-	subprocess.Isolate(say)
-	out, err := say.Output()
+	out, err := subprocess.CommandContext(ctx, sayBin, "-v", "?").Output()
 	if err != nil {
 		return ""
 	}
@@ -1945,14 +1932,10 @@ func speakMacSay(ctx context.Context, text, lang string) ([]byte, string, error)
 		args = append(args, "-v", voice)
 	}
 	args = append(args, "-o", aiffPath, text)
-	say := exec.CommandContext(ctx, sayBin, args...)
-	subprocess.Isolate(say)
-	if out, err := say.CombinedOutput(); err != nil {
+	if out, err := subprocess.CommandContext(ctx, sayBin, args...).CombinedOutput(); err != nil {
 		return nil, "", fmt.Errorf("say: %s", strings.TrimSpace(string(out)))
 	}
-	convert := exec.CommandContext(ctx, convBin, "-f", "WAVE", "-d", "LEI16", aiffPath, wavPath)
-	subprocess.Isolate(convert)
-	if out, err := convert.CombinedOutput(); err != nil {
+	if out, err := subprocess.CommandContext(ctx, convBin, "-f", "WAVE", "-d", "LEI16", aiffPath, wavPath).CombinedOutput(); err != nil {
 		return nil, "", fmt.Errorf("afconvert: %s", strings.TrimSpace(string(out)))
 	}
 	data, err := os.ReadFile(wavPath)

@@ -162,9 +162,14 @@ func workspaceSystemPromptWithBudget(base string, availableTools []string, seman
 }
 
 func workspaceSystemPromptWithMode(base string, availableTools []string, semantic, webSearch, readOutside, fullMode bool, projectBudget, topLevelLimit int) string {
+	dir, _ := os.Getwd()
+	return workspaceSystemPromptForDir(dir, base, availableTools, semantic, webSearch, readOutside, fullMode, projectBudget, topLevelLimit)
+}
+
+func workspaceSystemPromptForDir(workDir, base string, availableTools []string, semantic, webSearch, readOutside, fullMode bool, projectBudget, topLevelLimit int) string {
 	cwd := "."
-	if dir, err := os.Getwd(); err == nil && dir != "" {
-		cwd = filepath.ToSlash(clean(dir))
+	if workDir != "" {
+		cwd = filepath.ToSlash(clean(workDir))
 	}
 	var b strings.Builder
 	if fullMode {
@@ -173,7 +178,7 @@ func workspaceSystemPromptWithMode(base string, availableTools []string, semanti
 		fmt.Fprintf(&b, "You are a read-only local files assistant working from %s.\n", cwd)
 	}
 	if topLevelLimit > 0 {
-		if top := workspaceTopLevel(topLevelLimit); top != "" {
+		if top := workspaceTopLevelForDir(workDir, topLevelLimit); top != "" {
 			fmt.Fprintf(&b, "Top-level entries: %s\n", top)
 		}
 	}
@@ -209,7 +214,7 @@ func workspaceSystemPromptWithMode(base string, availableTools []string, semanti
 	} else {
 		b.WriteString(" When multiple files or searches are needed, issue tool calls in parallel in a single turn. Never guess file contents. Do not claim to modify files. For general chat unrelated to files, answer directly without calling tools.")
 	}
-	if project := projectContextPromptWithBudget(projectBudget); project != "" {
+	if project := projectContextPromptForDir(workDir, projectBudget); project != "" {
 		b.WriteString("\n\n" + project)
 	}
 	return appendSystemInstruction(base, b.String())
@@ -292,6 +297,13 @@ func projectContextPromptWithBudget(maxBytes int) string {
 	if err != nil {
 		return ""
 	}
+	return projectContextPromptForDir(cwd, maxBytes)
+}
+
+func projectContextPromptForDir(cwd string, maxBytes int) string {
+	if strings.TrimSpace(cwd) == "" {
+		return ""
+	}
 	var b strings.Builder
 	for _, file := range discoverProjectContextFrom(cwd) {
 		opening := fmt.Sprintf("\n\n<project_context path=%q>\n", file.path)
@@ -324,6 +336,16 @@ func workspaceTopLevel(maxItems int) string {
 	root, err := workspaceRoot()
 	if err != nil {
 		return ""
+	}
+	return workspaceTopLevelForDir(root, maxItems)
+}
+
+func workspaceTopLevelForDir(root string, maxItems int) string {
+	if strings.TrimSpace(root) == "" {
+		return ""
+	}
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		root = resolved
 	}
 	entries, err := os.ReadDir(root)
 	if err != nil {
@@ -570,7 +592,7 @@ func (a *app) workspaceRichToolHandlerWithUpdates(ctx context.Context, call chat
 			if err := ctx.Err(); err != nil {
 				return chat.ToolOutput{}, err
 			}
-			if root, err := workspaceRoot(); err == nil {
+			if root, err := workspaceRootContext(ctx); err == nil {
 				if resolved, _, err := resolveToolPath(root, args.Path, false, a.cfg.ReadOutside); err == nil {
 					if mime := images.ImageMIME(resolved); mime != "" {
 						return a.readImageTool(resolved, mime)
@@ -670,8 +692,27 @@ func decodeToolArgs(raw string, dst any) error {
 	return nil
 }
 
-func workspaceRoot() (string, error) {
-	root, err := os.Getwd()
+type toolWorkDirKey struct{}
+
+func withToolWorkDir(ctx context.Context, dir string) context.Context {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, toolWorkDirKey{}, dir)
+}
+
+func toolWorkDir(ctx context.Context) (string, error) {
+	if ctx != nil {
+		if dir, ok := ctx.Value(toolWorkDirKey{}).(string); ok && strings.TrimSpace(dir) != "" {
+			return filepath.Abs(expandPath(dir))
+		}
+	}
+	return os.Getwd()
+}
+
+func workspaceRootContext(ctx context.Context) (string, error) {
+	root, err := toolWorkDir(ctx)
 	if err != nil {
 		return "", errors.New("cannot determine workspace directory")
 	}
@@ -680,6 +721,22 @@ func workspaceRoot() (string, error) {
 		return "", errors.New("cannot resolve workspace directory")
 	}
 	return root, nil
+}
+
+func resolveToolAbs(ctx context.Context, raw string) (string, error) {
+	p := expandPath(raw)
+	if filepath.IsAbs(p) {
+		return filepath.Clean(p), nil
+	}
+	root, err := toolWorkDir(ctx)
+	if err != nil {
+		return filepath.Abs(p)
+	}
+	return filepath.Clean(filepath.Join(root, p)), nil
+}
+
+func workspaceRoot() (string, error) {
+	return workspaceRootContext(context.Background())
 }
 
 func localFileURL(raw string) (string, bool) {
@@ -826,7 +883,7 @@ func runLsTool(ctx context.Context, rawArgs string, limits toolLimits) (string, 
 		return "", errors.New("ls expects optional path and limit arguments")
 	}
 	limit := piToolLimit(args.Limit, limits.lsDefault)
-	root, err := workspaceRoot()
+	root, err := workspaceRootContext(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -947,7 +1004,7 @@ func runFindTool(ctx context.Context, rawArgs string, limits toolLimits) (string
 		return "", errors.New("find requires a non-empty pattern")
 	}
 	limit := piToolLimit(args.Limit, limits.findDefault)
-	root, err := workspaceRoot()
+	root, err := workspaceRootContext(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -1141,7 +1198,7 @@ func runGrepTool(ctx context.Context, rawArgs string, limits toolLimits) (string
 		return "", errors.New("grep requires a non-empty pattern")
 	}
 	limit := piToolLimit(args.Limit, limits.grepDefault)
-	root, err := workspaceRoot()
+	root, err := workspaceRootContext(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -1423,7 +1480,7 @@ func runReadTool(ctx context.Context, rawArgs string, limits toolLimits) (string
 	if strings.TrimSpace(args.Path) == "" {
 		return "", errors.New("read requires a path")
 	}
-	root, err := workspaceRoot()
+	root, err := workspaceRootContext(ctx)
 	if err != nil {
 		return "", err
 	}

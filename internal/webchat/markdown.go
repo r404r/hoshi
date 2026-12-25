@@ -2,9 +2,11 @@ package webchat
 
 import (
 	"bytes"
+	"crypto/sha256"
 	stdhtml "html"
 	"regexp"
 	"strings"
+	"sync"
 
 	chromahtml "github.com/alecthomas/chroma/v2/formatters/html"
 	"github.com/alecthomas/chroma/v2/lexers"
@@ -23,6 +25,14 @@ var markdownCodeBlock = regexp.MustCompile(`(?s)<pre><code(?: class="language-([
 var markdownExternalLink = regexp.MustCompile(`<a href="(https?://[^"]+)">`)
 var markdownTable = regexp.MustCompile(`(?s)<table>(.*?)</table>`)
 var codeHTMLFormatter = chromahtml.New(chromahtml.WithClasses(false), chromahtml.PreventSurroundingPre(true))
+var codeHighlightStyle = styles.Get("monokai")
+
+const codeHighlightCacheMax = 256
+
+var (
+	codeHighlightMu    sync.RWMutex
+	codeHighlightCache = make(map[[32]byte]string, 64)
+)
 
 func renderMarkdown(source string) string {
 	var rendered bytes.Buffer
@@ -41,11 +51,22 @@ func highlightMarkdownCodeBlocks(rendered string) string {
 		if len(matches) != 3 {
 			return block
 		}
-		language, code := matches[1], stdhtml.UnescapeString(matches[2])
-		lexer := lexers.Get(language)
-		if lexer == nil {
-			lexer = lexers.Analyse(code)
+		language := matches[1]
+		if language == "" {
+			// Skip expensive 200+ lexer heuristic analysis on unlabeled fences.
+			return block
 		}
+		code := stdhtml.UnescapeString(matches[2])
+		cacheKey := sha256.Sum256([]byte(language + "\x00" + code))
+
+		codeHighlightMu.RLock()
+		if cached, ok := codeHighlightCache[cacheKey]; ok {
+			codeHighlightMu.RUnlock()
+			return cached
+		}
+		codeHighlightMu.RUnlock()
+
+		lexer := lexers.Get(language)
 		if lexer == nil {
 			return block
 		}
@@ -54,13 +75,18 @@ func highlightMarkdownCodeBlocks(rendered string) string {
 			return block
 		}
 		var highlighted strings.Builder
-		if err := codeHTMLFormatter.Format(&highlighted, styles.Get("monokai"), tokens); err != nil {
+		if err := codeHTMLFormatter.Format(&highlighted, codeHighlightStyle, tokens); err != nil {
 			return block
 		}
-		class := ""
-		if language != "" {
-			class = ` class="language-` + language + `"`
+		result := `<pre><code class="language-` + language + `">` + highlighted.String() + `</code></pre>`
+
+		codeHighlightMu.Lock()
+		if len(codeHighlightCache) >= codeHighlightCacheMax {
+			clear(codeHighlightCache)
 		}
-		return `<pre><code` + class + `>` + highlighted.String() + `</code></pre>`
+		codeHighlightCache[cacheKey] = result
+		codeHighlightMu.Unlock()
+
+		return result
 	})
 }

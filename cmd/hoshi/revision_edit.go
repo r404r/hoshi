@@ -316,7 +316,7 @@ func runEditTool(ctx context.Context, raw string) (chat.ToolOutput, error) {
 		r.Message = err.Error()
 		return r.output()
 	}
-	path, err := fullToolPath(obj)
+	path, err := fullToolPathContext(ctx, obj)
 	if err != nil {
 		r.Message = err.Error()
 		return r.output()

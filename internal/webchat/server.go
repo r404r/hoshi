@@ -1,6 +1,8 @@
 package webchat
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -12,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -41,6 +44,11 @@ type Server struct {
 	ResolveModel                 func(context.Context, string, string) (ResolvedModel, error)
 	ToggleFavoriteModel          func(string, bool) error
 	EnsureLocalModel             func(context.Context, string, string) (bool, string, error)
+	PrepareTools                 func(ctx context.Context, mode, workDir, baseSystem string, backend chat.Backend, model, provider, api string, approve func(context.Context, ToolApprovalRequest) error) ToolHarnessResult
+	ListSkills                   func(workDir string) []SkillInfo
+	ExpandSkill                  func(workDir, text string) (string, bool, error)
+	ToolsStatus                  func(ctx context.Context, workDir string) ToolsStatusView
+	UpdateToolsConfig            func(ToolsConfigUpdate) error
 	Model, System                string
 	ModelContextWindow           func(string) int
 	Language                     string
@@ -66,6 +74,9 @@ type Server struct {
 	WebEnabled                   bool
 	WebAutostart                 bool
 	voiceAudio                   sync.Map
+	pendingApprovals             sync.Map
+	sessionApprovedDirs          sync.Map
+	steeringQueues               sync.Map
 	organizationMu               sync.Mutex
 	organization                 sessionOrganization
 	indexMu                      sync.Mutex
@@ -88,6 +99,7 @@ type sessionView struct {
 	Empty       bool       `json:"empty,omitempty"`
 	System      string     `json:"system,omitempty"`
 	SystemLabel string     `json:"system_label,omitempty"`
+	Harness     string     `json:"harness,omitempty"`
 	Turns       []turnView `json:"turns,omitempty"`
 }
 
@@ -97,6 +109,8 @@ type sessionOrganization struct {
 	Groups       []string          `json:"groups"`
 	Prompts      map[string]string `json:"prompts,omitempty"`
 	PromptLabels map[string]string `json:"prompt_labels,omitempty"`
+	Harness      map[string]string `json:"harness,omitempty"`
+	Workspaces   map[string]string `json:"workspaces,omitempty"`
 }
 type attachmentView struct {
 	Name   string `json:"name"`
@@ -222,27 +236,81 @@ func makeTurnView(sessionID string, turnIndex int, turn store.Turn) turnView {
 	return view
 }
 
+var (
+	pageGzipOnce  sync.Once
+	pageGzipBytes []byte
+)
+
+func embeddedPageGzip() []byte {
+	pageGzipOnce.Do(func() {
+		var buf bytes.Buffer
+		gw, err := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+		if err != nil {
+			return
+		}
+		if _, err := io.WriteString(gw, page); err != nil {
+			return
+		}
+		if err := gw.Close(); err != nil {
+			return
+		}
+		pageGzipBytes = buf.Bytes()
+	})
+	return pageGzipBytes
+}
+
+func shouldInvalidateSessionIndex(r *http.Request) bool {
+	if r.Method == http.MethodGet || !strings.HasPrefix(r.URL.Path, "/api/") {
+		return false
+	}
+	p := r.URL.Path
+	switch {
+	case p == "/api/sessions" || p == "/api/folders" || strings.HasPrefix(p, "/api/folders/") || p == "/api/settings":
+		return true
+	case strings.HasPrefix(p, "/api/sessions/"):
+		// Skip interactive endpoints that never alter the sidebar session list.
+		if strings.Contains(p, "/approvals/") ||
+			strings.HasSuffix(p, "/steer") ||
+			strings.HasSuffix(p, "/generation") ||
+			strings.HasSuffix(p, "/compact") ||
+			strings.HasSuffix(p, "/model") {
+			return false
+		}
+		return true
+	default:
+		return false
+	}
+}
+
 func (s *Server) Handler() http.Handler {
 	s.startSessionIndex()
 	mux := http.NewServeMux()
 	servePage := func(w http.ResponseWriter, r *http.Request) {
 		// The page is embedded in the binary. PagePath remains for tests that
 		// inject a fixture document.
-		document := page
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		if s.voiceModeAvailable() {
+			w.Header().Set("X-Hoshi-Voice-Available", "true")
+		}
 		if s.PagePath != "" {
 			data, err := os.ReadFile(s.PagePath)
 			if err != nil {
 				writeError(w, http.StatusServiceUnavailable, "Web chat page is unavailable")
 				return
 			}
-			document = string(data)
+			_, _ = w.Write(data)
+			return
 		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		if s.voiceModeAvailable() {
-			w.Header().Set("X-Hoshi-Voice-Available", "true")
+		if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			if gz := embeddedPageGzip(); len(gz) > 0 {
+				w.Header().Set("Content-Encoding", "gzip")
+				w.Header().Set("Vary", "Accept-Encoding")
+				_, _ = w.Write(gz)
+				return
+			}
 		}
-		_, _ = io.WriteString(w, document)
+		_, _ = io.WriteString(w, page)
 	}
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
@@ -269,10 +337,23 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/folders/{name}", s.deleteFolder)
 	mux.HandleFunc("POST /api/sessions", s.newSession)
 	mux.HandleFunc("POST /api/sessions/{id}/fork", s.forkSession)
+	mux.HandleFunc("POST /api/sessions/{id}/branch", s.branchSession)
+	mux.HandleFunc("POST /api/sessions/{id}/compact", s.compactSession)
+	mux.HandleFunc("POST /api/sessions/{id}/steer", s.steerSessionHandler)
 	mux.HandleFunc("GET /api/sessions/{id}", s.getSession)
 	mux.HandleFunc("POST /api/sessions/{id}/messages", s.sendMessage)
+	mux.HandleFunc("POST /api/sessions/{id}/approvals/{approvalId}", s.resolveApprovalHandler)
 	mux.HandleFunc("DELETE /api/sessions/{id}/generation", s.stopGeneration)
 	mux.HandleFunc("POST /api/sessions/{id}/model", s.changeModel)
+	mux.HandleFunc("GET /api/workspace/info", s.workspaceInfoHandler)
+	mux.HandleFunc("GET /api/workspace/dirs", s.workspaceDirsHandler)
+	mux.HandleFunc("POST /api/workspace/pick", s.workspacePickHandler)
+	mux.HandleFunc("GET /api/workspace/files", s.workspaceFilesHandler)
+	mux.HandleFunc("GET /api/workspace/skills", s.workspaceSkillsHandler)
+	mux.HandleFunc("GET /api/workspace/diff", s.workspaceDiffHandler)
+	mux.HandleFunc("POST /api/workspace/revert", s.workspaceRevertHandler)
+	mux.HandleFunc("GET /api/tools/status", s.toolsStatusHandler)
+	mux.HandleFunc("PATCH /api/tools/config", s.toolsConfigHandler)
 	mux.HandleFunc("GET /api/models", s.listModels)
 	mux.HandleFunc("POST /api/models/favorite", s.toggleModelFavorite)
 	mux.HandleFunc("POST /api/models/start", s.startLocalModel)
@@ -297,7 +378,7 @@ func (s *Server) Handler() http.Handler {
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:; img-src 'self' data: blob:; media-src 'self' data: blob:")
 		mux.ServeHTTP(w, r)
-		if r.Method != http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/") {
+		if shouldInvalidateSessionIndex(r) {
 			s.invalidateSessionIndex()
 		}
 	})
@@ -320,6 +401,11 @@ func localRequest(r *http.Request) bool {
 			return false
 		}
 	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+		if fetchSite := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))); fetchSite != "" && fetchSite != "same-origin" && fetchSite != "none" {
+			return false
+		}
+	}
 	return true
 }
 
@@ -333,7 +419,11 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
 	})
 	out := make([]sessionView, 0, len(sessions))
 	for _, item := range sessions {
-		out = append(out, sessionView{ID: item.ID, Name: item.Name, Model: item.Model, Workspace: item.Cwd, Updated: item.Updated, Pinned: organization.Pinned[item.ID], Folder: organization.Folders[item.ID], Empty: item.Empty})
+		ws := organization.Workspaces[item.ID]
+		if ws == "" {
+			ws = item.Cwd
+		}
+		out = append(out, sessionView{ID: item.ID, Name: item.Name, Model: item.Model, Workspace: ws, Updated: item.Updated, Pinned: organization.Pinned[item.ID], Folder: organization.Folders[item.ID], Empty: item.Empty, Harness: organization.Harness[item.ID]})
 	}
 	if s.piEnabled() {
 		for _, item := range piSessions {
@@ -426,6 +516,8 @@ func (s *Server) updateSession(w http.ResponseWriter, r *http.Request) {
 		Folder      *string `json:"folder"`
 		System      *string `json:"system"`
 		SystemLabel *string `json:"system_label"`
+		Workspace   *string `json:"workspace"`
+		Harness     *string `json:"harness"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32768)).Decode(&req); err != nil {
 		writeError(w, 400, "Invalid session update")
@@ -436,6 +528,7 @@ func (s *Server) updateSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
+	stateChanged := false
 	if req.Name != nil {
 		name := strings.TrimSpace(*req.Name)
 		if name == "" || len([]rune(name)) > 200 || strings.IndexFunc(name, func(r rune) bool { return r < 32 }) >= 0 {
@@ -443,8 +536,38 @@ func (s *Server) updateSession(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		session.Name = name
+		stateChanged = true
+	}
+	var nextWorkspace *string
+	if req.Workspace != nil {
+		raw := strings.TrimSpace(*req.Workspace)
+		if raw == "" {
+			empty := ""
+			nextWorkspace = &empty
+		} else {
+			expanded := expandUserPath(raw)
+			st, statErr := os.Stat(expanded)
+			if statErr != nil || !st.IsDir() {
+				writeError(w, 400, "Workspace directory does not exist")
+				return
+			}
+			nextWorkspace = &expanded
+			session.Cwd = expanded
+			stateChanged = true
+		}
+	}
+	var nextHarness *string
+	if req.Harness != nil {
+		mode := normalizeHarnessMode(*req.Harness)
+		if mode == "" {
+			writeError(w, 400, "Harness mode must be chat, readonly, or full")
+			return
+		}
+		nextHarness = &mode
+	}
+	if stateChanged {
 		if err := s.History.State(&session); err != nil {
-			writeError(w, 500, "Could not rename conversation")
+			writeError(w, 500, "Could not update conversation")
 			return
 		}
 	}
@@ -463,6 +586,16 @@ func (s *Server) updateSession(w http.ResponseWriter, r *http.Request) {
 			} else {
 				o.Folders[id] = folder
 			}
+		}
+		if nextWorkspace != nil {
+			if *nextWorkspace == "" {
+				delete(o.Workspaces, id)
+			} else {
+				o.Workspaces[id] = *nextWorkspace
+			}
+		}
+		if nextHarness != nil {
+			o.Harness[id] = *nextHarness
 		}
 		if req.System != nil {
 			prompt := strings.TrimSpace(*req.System)
@@ -493,22 +626,27 @@ func (s *Server) updateSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	organization := s.loadOrganization()
+	ws := organization.Workspaces[id]
+	if ws == "" {
+		ws = session.Cwd
+	}
 	writeJSON(w, sessionView{
 		ID:          session.ID,
 		Name:        session.Name,
 		Model:       session.Model,
-		Workspace:   session.Cwd,
+		Workspace:   ws,
 		Pinned:      organization.Pinned[id],
 		Folder:      organization.Folders[id],
 		System:      organization.Prompts[id],
 		SystemLabel: organization.PromptLabels[id],
+		Harness:     s.effectiveSessionHarness(organization, id),
 	})
 }
 
 func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if strings.HasPrefix(id, "pi-") {
-		writeError(w, http.StatusForbidden, "Pi Agent sessions are read-only")
+		s.deleteExternalPiSession(w, id)
 		return
 	}
 	session, unlock := s.lockConversation(w, id)
@@ -516,6 +654,8 @@ func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
+	s.clearSessionApprovals(id)
+	s.clearSteering(id)
 	err := s.deleteConversation(id, session)
 	var cacheWarning *store.DeleteCacheError
 	if err != nil && !errors.As(err, &cacheWarning) {
@@ -535,6 +675,8 @@ func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
 		delete(o.Folders, id)
 		delete(o.Prompts, id)
 		delete(o.PromptLabels, id)
+		delete(o.Harness, id)
+		delete(o.Workspaces, id)
 	})
 	if cacheWarning != nil {
 		writeJSON(w, map[string]string{"warning": "cleanup_failed"})
@@ -635,16 +777,28 @@ func (s *Server) deleteFolder(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (s *Server) effectiveSessionHarness(org sessionOrganization, id string) string {
+	if s.PrepareTools == nil {
+		return "chat"
+	}
+	if mode := normalizeHarnessMode(org.Harness[id]); mode != "" {
+		return mode
+	}
+	return "readonly"
+}
+
 func (s *Server) newSession(w http.ResponseWriter, r *http.Request) {
 	model := s.Model
 	var resolved *ResolvedModel
-	var customSystem, customLabel string
+	var customSystem, customLabel, customWorkspace, customHarness string
 	if r.Body != nil {
 		var req struct {
 			Model       string `json:"model"`
 			Key         string `json:"key"`
 			System      string `json:"system"`
 			SystemLabel string `json:"system_label"`
+			Workspace   string `json:"workspace"`
+			Harness     string `json:"harness"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32768)).Decode(&req); err == nil {
 			customSystem = strings.TrimSpace(req.System)
@@ -652,6 +806,13 @@ func (s *Server) newSession(w http.ResponseWriter, r *http.Request) {
 			if len(customSystem) > 16384 {
 				customSystem = customSystem[:16384]
 			}
+			if ws := strings.TrimSpace(req.Workspace); ws != "" {
+				expanded := expandUserPath(ws)
+				if st, err := os.Stat(expanded); err == nil && st.IsDir() {
+					customWorkspace = expanded
+				}
+			}
+			customHarness = normalizeHarnessMode(req.Harness)
 			if req.Model != "" || req.Key != "" {
 				if s.ResolveModel != nil {
 					ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -674,6 +835,9 @@ func (s *Server) newSession(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	session := s.History.NewGeneral("New chat", model)
+	if customWorkspace != "" {
+		session.Cwd = customWorkspace
+	}
 	if err := s.History.State(&session); err != nil {
 		writeError(w, 500, "Could not create conversation")
 		return
@@ -687,14 +851,23 @@ func (s *Server) newSession(w http.ResponseWriter, r *http.Request) {
 	if resolved != nil {
 		s.sessionModels.Store(session.ID, *resolved)
 	}
-	if customSystem != "" {
+	if customSystem != "" || customWorkspace != "" || customHarness != "" {
 		_ = s.updateOrganization(func(o *sessionOrganization) {
-			o.Prompts[session.ID] = customSystem
-			if customLabel != "" {
-				o.PromptLabels[session.ID] = customLabel
+			if customSystem != "" {
+				o.Prompts[session.ID] = customSystem
+				if customLabel != "" {
+					o.PromptLabels[session.ID] = customLabel
+				}
+			}
+			if customWorkspace != "" {
+				o.Workspaces[session.ID] = customWorkspace
+			}
+			if customHarness != "" {
+				o.Harness[session.ID] = customHarness
 			}
 		})
 	}
+	org := s.loadOrganization()
 	writeJSON(w, sessionView{
 		ID:          session.ID,
 		Name:        session.Name,
@@ -703,6 +876,7 @@ func (s *Server) newSession(w http.ResponseWriter, r *http.Request) {
 		Updated:     session.Updated,
 		System:      customSystem,
 		SystemLabel: customLabel,
+		Harness:     s.effectiveSessionHarness(org, session.ID),
 	})
 }
 func (s *Server) forkSession(w http.ResponseWriter, r *http.Request) {
@@ -722,6 +896,155 @@ func (s *Server) forkSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, sessionView{ID: fork.ID, Name: fork.Name, Model: fork.Model, Workspace: fork.Cwd})
+}
+
+func (s *Server) compactSession(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if strings.HasPrefix(id, "pi-") {
+		writeError(w, http.StatusForbidden, "Pi sessions are read-only")
+		return
+	}
+	session, unlock := s.lockConversation(w, id)
+	if unlock == nil {
+		return
+	}
+	defer unlock()
+	if session.Pi != nil && !store.IsHoshiPiSession(session.Pi) {
+		writeError(w, http.StatusForbidden, "Pi sessions are read-only")
+		return
+	}
+	if session.Model == "" {
+		session.Model = s.Model
+	}
+	_, request, piConversation := s.conversationRequest(session, "", nil)
+	if piConversation == nil {
+		writeJSON(w, map[string]any{"compacted": false, "reason": "unsupported"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	compacted, err := piConversation.Compact(ctx, request)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "Context compaction failed: "+err.Error())
+		return
+	}
+	writeJSON(w, map[string]any{"compacted": compacted})
+}
+
+func (s *Server) branchSession(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !s.History.Enabled {
+		writeError(w, http.StatusServiceUnavailable, "Conversation history is unavailable")
+		return
+	}
+	var req struct {
+		Turn int `json:"turn"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req) != nil || req.Turn < 0 {
+		writeError(w, http.StatusBadRequest, "Invalid turn index")
+		return
+	}
+	var source store.Session
+	var err error
+	if strings.HasPrefix(id, "pi-") && s.piEnabled() && s.LoadPiSession != nil {
+		source, err = s.LoadPiSession(strings.TrimPrefix(id, "pi-"))
+		if err != nil {
+			writeError(w, http.StatusNotFound, "Conversation not found")
+			return
+		}
+	} else {
+		var unlock func()
+		source, unlock = s.lockConversation(w, id)
+		if unlock == nil {
+			return
+		}
+		defer unlock()
+	}
+	if req.Turn >= len(source.Turns) {
+		writeError(w, http.StatusBadRequest, "Turn index out of range")
+		return
+	}
+	name := strings.TrimSpace(source.Name)
+	if name == "" || name == "New chat" {
+		name = "Branch"
+	} else {
+		name = firstRunes(name+" (分支)", 48)
+	}
+	model := source.Model
+	if model == "" {
+		model = s.Model
+	}
+	var branched store.Session
+	if source.Pi != nil && s.History.PiDir != "" {
+		branched, err = s.History.Fork(source, name, model)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "Could not branch conversation")
+			return
+		}
+		if branched.Pi != nil && req.Turn+1 < len(source.Turns) {
+			userIndex := 0
+			for _, entry := range branched.Pi.ActiveBranch() {
+				if entry.Type != "message" {
+					continue
+				}
+				var msg pimsg.Message
+				if json.Unmarshal(entry.Message, &msg) != nil || msg.Role != pimsg.RoleUser {
+					continue
+				}
+				if userIndex == req.Turn+1 {
+					if entry.ParentID != nil && *entry.ParentID != "" {
+						_ = branched.Pi.Branch(*entry.ParentID)
+					}
+					break
+				}
+				userIndex++
+			}
+		}
+	} else {
+		branched = s.History.NewGeneral(name, model)
+		branched.Cwd = source.Cwd
+		if err := s.History.State(&branched); err != nil {
+			writeError(w, http.StatusInternalServerError, "Could not create branched conversation")
+			return
+		}
+		for i := 0; i <= req.Turn; i++ {
+			if err := s.History.SaveTurn(&branched, source.Turns[i], nil); err != nil {
+				writeError(w, http.StatusInternalServerError, "Could not copy conversation turns")
+				return
+			}
+		}
+	}
+	// Preserve workspace, harness, persona, and folder metadata on the new branch.
+	srcOrg := s.loadOrganization()
+	ws := strings.TrimSpace(srcOrg.Workspaces[id])
+	if ws == "" {
+		ws = strings.TrimSpace(source.Cwd)
+	}
+	harness := s.effectiveSessionHarness(srcOrg, id)
+	_ = s.updateOrganization(func(org *sessionOrganization) {
+		if ws != "" {
+			org.Workspaces[branched.ID] = ws
+		}
+		if harness != "" && s.PrepareTools != nil {
+			org.Harness[branched.ID] = harness
+		}
+		if p := srcOrg.Prompts[id]; p != "" {
+			org.Prompts[branched.ID] = p
+		}
+		if pl := srcOrg.PromptLabels[id]; pl != "" {
+			org.PromptLabels[branched.ID] = pl
+		}
+		if f := srcOrg.Folders[id]; f != "" {
+			org.Folders[branched.ID] = f
+		}
+	})
+	writeJSON(w, sessionView{
+		ID:        branched.ID,
+		Name:      branched.Name,
+		Model:     branched.Model,
+		Workspace: ws,
+		Harness:   harness,
+	})
 }
 
 func (s *Server) piEnabled() bool {
@@ -760,16 +1083,21 @@ func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	organization := s.loadOrganization()
+	ws := organization.Workspaces[session.ID]
+	if ws == "" {
+		ws = session.Cwd
+	}
 	view := sessionView{
 		ID:          session.ID,
 		Name:        session.Name,
 		Model:       session.Model,
-		Workspace:   session.Cwd,
+		Workspace:   ws,
 		Updated:     session.Updated,
 		Pinned:      organization.Pinned[session.ID],
 		Folder:      organization.Folders[session.ID],
 		System:      organization.Prompts[session.ID],
 		SystemLabel: organization.PromptLabels[session.ID],
+		Harness:     s.effectiveSessionHarness(organization, session.ID),
 	}
 	for idx, turn := range session.Turns {
 		if turn.Status == "complete" || turn.Status == "interrupted" {
@@ -932,7 +1260,10 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	s.active.Store(id, cancel)
-	defer s.active.Delete(id)
+	defer func() {
+		s.active.Delete(id)
+		s.clearSteering(id)
+	}()
 	if session.Pi != nil && !store.IsHoshiPiSession(session.Pi) {
 		writeError(w, 403, "Pi sessions are read-only")
 		return
@@ -1011,6 +1342,24 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	org := s.loadOrganization()
+	workDir := strings.TrimSpace(org.Workspaces[session.ID])
+	if workDir == "" {
+		workDir = strings.TrimSpace(session.Cwd)
+	}
+	if workDir == "" {
+		workDir = defaultWebHomeDir()
+	}
+	if s.ExpandSkill != nil && strings.HasPrefix(strings.TrimSpace(text), "/skill:") {
+		expanded, matched, expErr := s.ExpandSkill(workDir, text)
+		if expErr != nil {
+			writeError(w, http.StatusBadRequest, expErr.Error())
+			return
+		}
+		if matched && strings.TrimSpace(expanded) != "" {
+			text = expanded
+		}
+	}
 	backend, request, piConversation := s.conversationRequest(session, text, imgs)
 	if piConversation != nil {
 		if _, err := piConversation.CompactIfNeeded(ctx, request); err != nil {
@@ -1030,15 +1379,79 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) {
 	flusher.Flush()
 	var streamMu sync.Mutex
 	var streamText strings.Builder
+	var fullAssistantText strings.Builder
 	var thinkingText strings.Builder
 	var thinkingStarted time.Time
+	var lastThinkingRender time.Time
+	var lastDeltaRender time.Time
+	thinkingDirty := false
+	deltaDirty := false
+	var liveRounds []store.ToolRound
+	var liveParts []store.TurnPart
+	segmentIdx := 0
+	inToolRound := false
 	streamErr := false
+	const streamMarkdownInterval = 40 * time.Millisecond
+
+	emitSSE := func(event string, payload any) error {
+		streamMu.Lock()
+		defer streamMu.Unlock()
+		if streamErr {
+			return errors.New("stream closed")
+		}
+		data, _ := json.Marshal(payload)
+		if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, data); err != nil {
+			streamErr = true
+			return err
+		}
+		flusher.Flush()
+		return nil
+	}
+
+	harnessMode := s.effectiveSessionHarness(org, session.ID)
+	if reqMode := normalizeHarnessMode(r.FormValue("harness")); reqMode != "" && s.PrepareTools != nil {
+		harnessMode = reqMode
+	}
+	request.Steering = func() []chat.Prompt {
+		prompts := s.takeSteering(session.ID)
+		for _, p := range prompts {
+			_ = emitSSE("steering", map[string]any{"text": p.Text})
+		}
+		return prompts
+	}
+	s.settingsMu.RLock()
+	flashActive := s.FlashMode
+	s.settingsMu.RUnlock()
+	if s.PrepareTools != nil && !flashActive && (harnessMode == "readonly" || harnessMode == "full") {
+		prepared := s.PrepareTools(ctx, harnessMode, workDir, request.System, backend, request.Model, request.Provider, request.API, func(approveCtx context.Context, req ToolApprovalRequest) error {
+			return s.waitApproval(approveCtx, session.ID, req, func(ar ToolApprovalRequest) error {
+				return emitSSE("approval", ar)
+			})
+		})
+		if len(prepared.Tools) > 0 {
+			request.Tools = prepared.Tools
+			request.System = prepared.System
+			request.SerialTools = prepared.SerialTools
+			request.ToolRichHandlerWithUpdates = prepared.Handler
+			request.MaxToolRounds = prepared.MaxRounds
+		}
+	}
+
 	resetStream := func() error {
 		streamMu.Lock()
 		defer streamMu.Unlock()
 		streamText.Reset()
+		fullAssistantText.Reset()
 		thinkingText.Reset()
 		thinkingStarted = time.Time{}
+		lastThinkingRender = time.Time{}
+		lastDeltaRender = time.Time{}
+		thinkingDirty = false
+		deltaDirty = false
+		liveRounds = nil
+		liveParts = nil
+		segmentIdx = 0
+		inToolRound = false
 		if _, err := io.WriteString(w, "event: retry\ndata: {}\n\n"); err != nil {
 			streamErr = true
 			return err
@@ -1069,16 +1482,128 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) {
 			thinkingStarted = time.Now()
 		}
 		thinkingText.WriteString(chunk)
-		data, _ := json.Marshal(map[string]any{
+		now := time.Now()
+		payload := map[string]any{
 			"text":       chunk,
-			"html":       renderMarkdown(thinkingText.String()),
-			"elapsed_ms": time.Since(thinkingStarted).Milliseconds(),
-		})
+			"elapsed_ms": now.Sub(thinkingStarted).Milliseconds(),
+		}
+		if lastThinkingRender.IsZero() || now.Sub(lastThinkingRender) >= streamMarkdownInterval {
+			payload["html"] = renderMarkdown(thinkingText.String())
+			lastThinkingRender = now
+			thinkingDirty = false
+		} else {
+			thinkingDirty = true
+		}
+		data, _ := json.Marshal(payload)
 		if _, err := fmt.Fprintf(w, "event: thinking\ndata: %s\n\n", data); err != nil {
 			streamErr = true
 			return
 		}
 		flusher.Flush()
+	}
+	if len(request.Tools) > 0 {
+		request.OnToolCall = func(call chat.ToolCall) {
+			streamMu.Lock()
+			if !inToolRound {
+				if deltaDirty && !streamErr {
+					flushData, _ := json.Marshal(map[string]any{"text": "", "html": renderMarkdown(streamText.String()), "segment": segmentIdx})
+					if _, err := fmt.Fprintf(w, "event: delta\ndata: %s\n\n", flushData); err != nil {
+						streamErr = true
+					} else {
+						flusher.Flush()
+					}
+					deltaDirty = false
+				}
+				prevText := strings.TrimSpace(streamText.String())
+				roundText := ""
+				if prevText != "" {
+					roundText = streamText.String()
+				}
+				streamText.Reset()
+				lastDeltaRender = time.Time{}
+				liveRounds = append(liveRounds, store.ToolRound{Text: roundText})
+				liveParts = append(liveParts, store.TurnPart{Kind: store.TurnPartTools, Round: len(liveRounds) - 1})
+				inToolRound = true
+			}
+			roundIdx := len(liveRounds) - 1
+			liveRounds[roundIdx].Calls = append(liveRounds[roundIdx].Calls, store.ToolCallTrace{
+				ID:        call.ID,
+				Name:      call.Name,
+				Arguments: call.Arguments,
+				Pending:   true,
+			})
+			callIdx := len(liveRounds[roundIdx].Calls) - 1
+			streamMu.Unlock()
+			_ = emitSSE("tool_call", map[string]any{
+				"round":     roundIdx,
+				"index":     callIdx,
+				"id":        call.ID,
+				"name":      call.Name,
+				"arguments": call.Arguments,
+			})
+		}
+		request.OnToolUpdate = func(call chat.ToolCall, out chat.ToolOutput) {
+			streamMu.Lock()
+			roundIdx := len(liveRounds) - 1
+			callIdx := -1
+			if roundIdx >= 0 {
+				for i := len(liveRounds[roundIdx].Calls) - 1; i >= 0; i-- {
+					if liveRounds[roundIdx].Calls[i].ID == call.ID {
+						liveRounds[roundIdx].Calls[i].Result = out.Text
+						liveRounds[roundIdx].Calls[i].Preview = out.Preview
+						callIdx = i
+						break
+					}
+				}
+			}
+			streamMu.Unlock()
+			if roundIdx >= 0 && callIdx >= 0 {
+				_ = emitSSE("tool_update", map[string]any{
+					"round":   roundIdx,
+					"index":   callIdx,
+					"id":      call.ID,
+					"name":    call.Name,
+					"result":  out.Text,
+					"preview": out.Preview,
+				})
+			}
+		}
+		request.OnToolResult = func(call chat.ToolCall, elapsed time.Duration, out chat.ToolOutput, err error) {
+			resText := out.Text
+			if err != nil && strings.TrimSpace(resText) == "" {
+				resText = err.Error()
+			}
+			failed := err != nil
+			streamMu.Lock()
+			roundIdx := len(liveRounds) - 1
+			callIdx := -1
+			if roundIdx >= 0 {
+				for i := len(liveRounds[roundIdx].Calls) - 1; i >= 0; i-- {
+					if liveRounds[roundIdx].Calls[i].ID == call.ID {
+						liveRounds[roundIdx].Calls[i].Result = resText
+						liveRounds[roundIdx].Calls[i].Preview = out.Preview
+						liveRounds[roundIdx].Calls[i].Pending = false
+						liveRounds[roundIdx].Calls[i].Failed = failed
+						callIdx = i
+						break
+					}
+				}
+			}
+			streamMu.Unlock()
+			if roundIdx >= 0 && callIdx >= 0 {
+				_ = emitSSE("tool_result", map[string]any{
+					"round":      roundIdx,
+					"index":      callIdx,
+					"id":         call.ID,
+					"name":       call.Name,
+					"arguments":  call.Arguments,
+					"result":     resText,
+					"preview":    out.Preview,
+					"failed":     failed,
+					"elapsed_ms": elapsed.Milliseconds(),
+				})
+			}
+		}
 	}
 	started := time.Now()
 	result := backend.Send(ctx, request, func(chunk string) {
@@ -1087,8 +1612,37 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) {
 		if streamErr {
 			return
 		}
+		if inToolRound {
+			inToolRound = false
+			segmentIdx++
+			streamText.Reset()
+			lastDeltaRender = time.Time{}
+			deltaDirty = false
+		}
+		if thinkingDirty && !streamErr {
+			flushThink, _ := json.Marshal(map[string]any{
+				"text":       "",
+				"html":       renderMarkdown(thinkingText.String()),
+				"elapsed_ms": time.Since(thinkingStarted).Milliseconds(),
+			})
+			if _, err := fmt.Fprintf(w, "event: thinking\ndata: %s\n\n", flushThink); err != nil {
+				streamErr = true
+				return
+			}
+			thinkingDirty = false
+		}
 		streamText.WriteString(chunk)
-		data, _ := json.Marshal(map[string]string{"text": chunk, "html": renderMarkdown(streamText.String())})
+		fullAssistantText.WriteString(chunk)
+		now := time.Now()
+		payload := map[string]any{"text": chunk, "segment": segmentIdx}
+		if lastDeltaRender.IsZero() || now.Sub(lastDeltaRender) >= streamMarkdownInterval {
+			payload["html"] = renderMarkdown(streamText.String())
+			lastDeltaRender = now
+			deltaDirty = false
+		} else {
+			deltaDirty = true
+		}
+		data, _ := json.Marshal(payload)
 		if _, err := fmt.Fprintf(w, "event: delta\ndata: %s\n\n", data); err != nil {
 			streamErr = true
 			return
@@ -1096,13 +1650,50 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) {
 		flusher.Flush()
 	})
 	streamMu.Lock()
+	if deltaDirty && !streamErr && streamText.Len() > 0 {
+		flushData, _ := json.Marshal(map[string]any{"text": "", "html": renderMarkdown(streamText.String()), "segment": segmentIdx})
+		if _, err := fmt.Fprintf(w, "event: delta\ndata: %s\n\n", flushData); err != nil {
+			streamErr = true
+		} else {
+			flusher.Flush()
+		}
+		deltaDirty = false
+	}
+	if thinkingDirty && !streamErr && thinkingText.Len() > 0 {
+		flushThink, _ := json.Marshal(map[string]any{
+			"text":       "",
+			"html":       renderMarkdown(thinkingText.String()),
+			"elapsed_ms": time.Since(thinkingStarted).Milliseconds(),
+		})
+		if _, err := fmt.Fprintf(w, "event: thinking\ndata: %s\n\n", flushThink); err != nil {
+			streamErr = true
+		} else {
+			flusher.Flush()
+		}
+		thinkingDirty = false
+	}
 	writeFailed := streamErr
 	finalThinking := strings.TrimSpace(thinkingText.String())
+	if tail := strings.TrimSpace(streamText.String()); tail != "" && len(liveRounds) > 0 {
+		liveParts = append(liveParts, store.TurnPart{Kind: store.TurnPartText, Text: streamText.String()})
+	}
+	savedRounds := liveRounds
+	savedParts := liveParts
+	fallbackText := fullAssistantText.String()
+	if len(savedRounds) > 0 {
+		if inToolRound {
+			fallbackText = ""
+		} else {
+			fallbackText = streamText.String()
+		}
+	}
 	streamMu.Unlock()
 	if r.Context().Err() != nil {
 		return
 	}
 	if result.Text == "" {
+		result.Text = fallbackText
+	} else if len(savedRounds) > 0 && !inToolRound && strings.TrimSpace(streamText.String()) != "" && result.Text == fullAssistantText.String() {
 		result.Text = streamText.String()
 	}
 	if result.Err != nil && ctx.Err() == nil {
@@ -1127,7 +1718,7 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) {
 	if status == "interrupted" {
 		result.Usage = interruptedUsage(request, result)
 	}
-	turn := store.Turn{Model: session.Model, User: text, Assistant: result.Text, Thinking: finalThinking, Status: status, Usage: result.Usage, Elapsed: max(time.Nanosecond, time.Since(started))}
+	turn := store.Turn{Model: session.Model, User: text, Assistant: result.Text, Thinking: finalThinking, Status: status, Usage: result.Usage, ToolRounds: savedRounds, Parts: savedParts, Elapsed: max(time.Nanosecond, time.Since(started))}
 	if err := s.History.State(&session); err != nil {
 		data, _ := json.Marshal(map[string]string{"error": "Could not update conversation"})
 		_, _ = fmt.Fprintf(w, "event: error\ndata: %s\n\n", data)
@@ -1334,7 +1925,21 @@ func (s *Server) settings(w http.ResponseWriter, _ *http.Request) {
 	thinking := s.Thinking
 	flashMode := s.FlashMode
 	s.settingsMu.RUnlock()
-	writeJSON(w, map[string]any{"language": s.Language, "model": s.Model, "provider": s.Provider, "thinking": thinking, "flash_mode": flashMode, "web_enabled": s.WebEnabled, "web_address": s.WebAddress, "web_autostart": s.WebAutostart, "pi_sessions": s.piEnabled(), "voice_available": s.voiceModeAvailable()})
+	writeJSON(w, map[string]any{
+		"language":        s.Language,
+		"model":           s.Model,
+		"provider":        s.Provider,
+		"thinking":        thinking,
+		"flash_mode":      flashMode,
+		"web_enabled":     s.WebEnabled,
+		"web_address":     s.WebAddress,
+		"web_autostart":   s.WebAutostart,
+		"pi_sessions":     s.piEnabled(),
+		"voice_available": s.voiceModeAvailable(),
+		"home_dir":        defaultWebHomeDir(),
+		"tools_available": s.PrepareTools != nil,
+		"native_picker":   runtime.GOOS == "darwin",
+	})
 }
 
 func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {

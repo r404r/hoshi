@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 
 	"github.com/iamcheyan/hoshi/internal/store"
@@ -21,9 +20,7 @@ func setWebServiceAutostart(_ store.Settings, enabled bool) error {
 	unitDir := filepath.Join(home, ".config", "systemd", "user")
 	unitPath := filepath.Join(unitDir, "hoshi-webchat.service")
 	if !enabled {
-		disable := exec.Command("systemctl", "--user", "disable", "--now", "hoshi-webchat.service")
-		subprocess.Isolate(disable)
-		if _, err := disable.CombinedOutput(); err != nil {
+		if _, err := subprocess.Command("systemctl", "--user", "disable", "--now", "hoshi-webchat.service").CombinedOutput(); err != nil {
 			var pathErr *os.PathError
 			if !errors.As(err, &pathErr) {
 				// Removing the unit still makes the disabled state effective when
@@ -33,9 +30,7 @@ func setWebServiceAutostart(_ store.Settings, enabled bool) error {
 		if err := os.Remove(unitPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		reload := exec.Command("systemctl", "--user", "daemon-reload")
-		subprocess.Isolate(reload)
-		_, _ = reload.CombinedOutput()
+		_, _ = subprocess.Command("systemctl", "--user", "daemon-reload").CombinedOutput()
 		return nil
 	}
 	executable := webServiceExecutable()
@@ -60,14 +55,10 @@ WantedBy=default.target
 	if err := os.WriteFile(unitPath, []byte(unit), 0600); err != nil {
 		return err
 	}
-	refresh := exec.Command("systemctl", "--user", "daemon-reload")
-	subprocess.Isolate(refresh)
-	if output, err := refresh.CombinedOutput(); err != nil {
+	if output, err := subprocess.Command("systemctl", "--user", "daemon-reload").CombinedOutput(); err != nil {
 		return fmt.Errorf("systemd user manager unavailable: %s", output)
 	}
-	enable := exec.Command("systemctl", "--user", "enable", "--now", "hoshi-webchat.service")
-	subprocess.Isolate(enable)
-	if output, err := enable.CombinedOutput(); err != nil {
+	if output, err := subprocess.Command("systemctl", "--user", "enable", "--now", "hoshi-webchat.service").CombinedOutput(); err != nil {
 		return fmt.Errorf("could not enable WebChat autostart: %s", output)
 	}
 	return nil

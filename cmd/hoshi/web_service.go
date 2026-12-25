@@ -36,7 +36,8 @@ func startWebService(cfg store.Settings, history store.Store, backend chat.Backe
 	flashMode := runtimePrefs.WebFlashMode != nil && *runtimePrefs.WebFlashMode
 	provider := piProviderForSettings(cfg)
 	modelMgr := newWebModelManager(cfg, prefs, backend, model, localModel)
-	server := &http.Server{Addr: addr, Handler: (&webchat.Server{Provider: provider, API: piProviderAPI(provider), PiRunSettings: cfg.PiRun, ASR: voice, TTS: voice, History: history, Backend: backend, LocalModelBackend: localModel, ListLocalModels: localModel.ListModels, ListCatalog: modelMgr.ListCatalog, ResolveModel: modelMgr.ResolveModel, ToggleFavoriteModel: modelMgr.ToggleFavorite, EnsureLocalModel: modelMgr.EnsureLocalModel, ListPiSessions: func() []store.Session {
+	toolRuntime := newWebToolRuntime(cfg)
+	server := &http.Server{Addr: addr, Handler: (&webchat.Server{Provider: provider, API: piProviderAPI(provider), PiRunSettings: cfg.PiRun, ASR: voice, TTS: voice, History: history, Backend: backend, LocalModelBackend: localModel, ListLocalModels: localModel.ListModels, ListCatalog: modelMgr.ListCatalog, ResolveModel: modelMgr.ResolveModel, ToggleFavoriteModel: modelMgr.ToggleFavorite, EnsureLocalModel: modelMgr.EnsureLocalModel, PrepareTools: toolRuntime.PrepareTools, ListSkills: toolRuntime.ListSkills, ExpandSkill: toolRuntime.ExpandSkill, ToolsStatus: toolRuntime.ToolsStatus, UpdateToolsConfig: toolRuntime.UpdateToolsConfig, ListPiSessions: func() []store.Session {
 		var sessions []store.Session
 		for _, root := range piRoots {
 			sessions = append(sessions, listPiWebSessions(root)...)
@@ -65,6 +66,7 @@ func startWebService(cfg store.Settings, history store.Store, backend chat.Backe
 	}, UpdateFlashMode: func(enabled bool) error {
 		return prefs.UpdateRuntimePreferences(func(p *store.RuntimePreferences) error { p.WebFlashMode = &enabled; return nil })
 	}, RestartWebService: restart, UpdateWebAutostart: updateAutostart, PiSessionsEnabled: cfg.WebPiSessions, WebAddress: addr, WebEnabled: cfg.WebEnabled, WebAutostart: autostart, Model: model, ModelContextWindow: func(id string) int { return configuredContextWindow(cfg, id) }, Language: lang, System: appendSystemInstruction(cfg.System, styleInstruction(cfg.Style)), Thinking: cfg.Thinking, FlashMode: flashMode, MaxOutput: cfg.MaxOutput, MaxEdge: cfg.MaxEdge, MaxBytes: cfg.MaxBytes}).Handler(), ReadHeaderTimeout: 5 * time.Second}
+	server.RegisterOnShutdown(toolRuntime.Close)
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, nil, err

@@ -31,9 +31,7 @@ func isWebServiceProcess(state webServiceState) bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	query := exec.CommandContext(ctx, "ps", "-p", strconv.Itoa(state.PID), "-o", "command=")
-	subprocess.Isolate(query)
-	data, err := query.Output()
+	data, err := subprocess.CommandContext(ctx, "ps", "-p", strconv.Itoa(state.PID), "-o", "command=").Output()
 	suffix := " " + webServiceCommand + " " + state.Address
 	return err == nil && strings.HasSuffix(strings.TrimSpace(string(data)), suffix)
 }

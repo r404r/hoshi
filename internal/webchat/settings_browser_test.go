@@ -124,7 +124,8 @@ func TestWebSettingsLanguagesAndThemesBrowser(t *testing.T) {
  choose('modelSelect',1);
  await browserWait(()=>$('modelSelectButton').textContent.trim()==='two','model action is persisted by API');
  await addFiles([new File(['text'],'file.txt')]);
- $('toggle').click();$('sidebarSettings').click();
+ $('topMore').click();
+ document.querySelector('.floating-menu [role=menuitem]:last-child').click();
  const pop=$('settingsPop'), workspace=document.querySelector('.workspace');
  const popRect=pop.getBoundingClientRect();
  assert(Math.abs(popRect.left+popRect.width/2-innerWidth/2)<1&&Math.abs(popRect.top+popRect.height/2-innerHeight/2)<1,'settings dialog is centered');
@@ -134,14 +135,14 @@ func TestWebSettingsLanguagesAndThemesBrowser(t *testing.T) {
  choose('settingsThinking',0);
  document.querySelector('[data-settings-tab="general"]').click();
  const backgrounds=()=>[workspace,pop,document.querySelector('.assistant pre')].map(background);
- for(const [index,language,refresh,settings,toggle,remove,light,dark,voiceClose] of [
-   [0,'zh-CN','刷新会话','设置','切换侧栏','移除附件','浅色','深色','关闭'],
-   [1,'en','Refresh sessions','Settings','Toggle sidebar','Remove attachment','Light','Dark','Close'],
-   [2,'ja','会話を更新','設定','サイドバーを切り替える','添付ファイルを削除','ライト','ダーク','閉じる']
+ for(const [index,language,refresh,moreOptions,toggle,remove,light,dark,voiceClose] of [
+   [0,'zh-CN','刷新会话','更多选项','切换侧栏','移除附件','浅色','深色','关闭'],
+   [1,'en','Refresh sessions','More options','Toggle sidebar','Remove attachment','Light','Dark','Close'],
+   [2,'ja','会話を更新','その他のオプション','サイドバーを切り替える','添付ファイルを削除','ライト','ダーク','閉じる']
  ]){
    choose('settingsLanguage',index);
    assert(document.documentElement.lang===language&&!pop.hidden,'settings language '+language);
-   assert(name('sidebarRefresh')===refresh&&$('railRefresh').title===refresh&&name('sidebarSettings')===settings&&name('toggle')===toggle&&name('voiceClose')===voiceClose,'localized control names '+language);
+   assert(name('sidebarRefresh')===refresh&&$('railRefresh').title===refresh&&name('topMore')===moreOptions&&name('railMore')===moreOptions&&name('toggle')===toggle&&name('voiceClose')===voiceClose,'localized control names '+language);
    assert(name('search')===$('search').placeholder&&$('files').querySelector('button').getAttribute('aria-label')===remove+': file.txt','existing attachment and search labels '+language);
    choose('settingsTheme',0);
    assert(theme()==='light'&&getComputedStyle(document.documentElement).colorScheme==='light'&&$('settingsThemeButton').textContent===light,'light theme '+language);

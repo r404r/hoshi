@@ -3362,10 +3362,6 @@ func (a *app) command(msg string) bool {
 		if !ok {
 			break
 		}
-		if s.ExternalPi {
-			a.problem(errors.New("external Pi sessions are read-only"))
-			break
-		}
 		if a.editor != nil && !a.confirm(a.tr("删除会话 ", "Delete session ", "会話を削除 ")+s.Name+" ("+s.ID+")?", a.tr("删除", "Delete", "削除")) {
 			break
 		}

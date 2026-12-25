@@ -3,6 +3,7 @@
 package subprocess
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"runtime"
@@ -49,4 +50,19 @@ func ExpandEnv(value string) string {
 		}
 		return os.Getenv(key)
 	})
+}
+
+// Command is like exec.Command with Hoshi's private environment removed.
+// For custom directories or environments, set them before calling Isolate instead.
+func Command(name string, args ...string) *exec.Cmd {
+	cmd := exec.Command(name, args...)
+	Isolate(cmd)
+	return cmd
+}
+
+// CommandContext is the context-aware counterpart of Command.
+func CommandContext(ctx context.Context, name string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, name, args...)
+	Isolate(cmd)
+	return cmd
 }

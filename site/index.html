@@ -1,26 +1,504 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#090b0f">
-<title>hoshi · AI at the speed of your terminal.</title><meta name="description" content="Vim-native、Local-first、Model-agnostic 的轻量终端 AI Agent。">
-<link rel="icon" href="mark.svg" type="image/svg+xml"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="simulator.css"><script src="theme.js" defer></script><script src="localization235.js" defer></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f7f5f0">
+  <title>hoshi · 静谧的本地 AI 工作台</title>
+  <meta name="description" content="兼得类 Vim 终端编辑、本地网页智能体与离线模型深度优化的零依赖 Go AI 工作台。">
+  <link rel="icon" href="mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script src="theme.js"></script>
 </head>
-<body class="terminal-site">
-<header><a class="brand" href="#top"><span class="brand-mark">✦</span>hoshi</a><nav><a href="#vim" data-en="Vim-native" data-ja="Vim-native">Vim-native</a><a href="#eco">ECO</a><a href="#models" data-en="Models" data-ja="モデル">模型</a><a href="docs.html" data-en="Docs ↗" data-ja="ドキュメント ↗">文档 ↗</a><div class="language"><a href="?lang=zh">中</a><a href="?lang=en">EN</a><a href="?lang=ja">日</a><button id="theme" type="button" aria-label="Toggle theme">◐</button></div></nav></header>
+<body>
+<header>
+  <div class="header-inner">
+    <a class="brand" href="#top">
+      <img src="mark.svg" alt="" width="22" height="22">
+      <span>hoshi</span>
+      <span class="brand-jp">星</span>
+    </a>
+    <nav aria-label="Primary">
+      <a class="nav-hide-sm" href="#vim" data-en="Terminal" data-ja="端末">终端编辑</a>
+      <a class="nav-hide-sm" href="#webchat" data-en="WebChat" data-ja="WebChat">网页智能体</a>
+      <a class="nav-hide-sm" href="#local" data-en="Local AI" data-ja="ローカル AI">本地优化</a>
+      <a href="docs.html" data-en="Docs" data-ja="ドキュメント">文档</a>
+      <div class="language">
+        <a href="?lang=zh" data-lang="zh">中</a>
+        <a href="?lang=en" data-lang="en">EN</a>
+        <a href="?lang=ja" data-lang="ja">日</a>
+        <button id="theme" type="button" aria-label="切换和纸 / 墨色主题">●</button>
+      </div>
+    </nav>
+  </div>
+</header>
+
 <main id="top">
-<section class="hero"><div class="hero-copy"><p class="eyebrow">01 / TERMINAL AI AGENT</p><h1>AI at the<br><em>speed</em> of your terminal.</h1><p class="lede" data-en="A lightweight, Vim-native AI agent built for local models, cloud intelligence, and everything in between." data-ja="ローカルモデル、クラウドの知性、その間のすべてのための軽量 Vim-native AI エージェント。">为本地模型、云端智能以及两者之间的一切而生的轻量 Vim-native AI Agent。</p><div class="actions"><a class="button" href="#install" data-en="Get started ↓" data-ja="始める ↓">开始使用 ↓</a><a href="https://github.com/iamcheyan/hoshi" data-en="View on GitHub ↗" data-ja="GitHub で見る ↗">在 GitHub 查看 ↗</a></div><p class="tagline">Vim-native&nbsp; / &nbsp;Local-first&nbsp; / &nbsp;Model-agnostic</p></div>
-<div id="demo" class="terminal-demo"></div></section>
-<section class="manifest"><div class="section-label">02 / THE IDEA</div><div><h2 data-en="Your AI conversations deserve the same keyboard-first workflow as your editor." data-ja="AI との会話にも、エディターと同じキーボード中心の流れを。">AI 对话也应该拥有和编辑器一样的键盘优先工作流。</h2><p data-en="Hoshi keeps you in the terminal, makes the model replaceable, and gives local intelligence room to think." data-ja="Hoshi はターミナルに留まり、モデルを交換可能にし、ローカルの知性に考える余地を残します。">Hoshi 让你留在终端里，自由更换模型，并为本地智能留出思考空间。</p></div></section>
-<section class="feature feature-vim" id="vim"><div class="section-label">03 / VIM-NATIVE</div><div class="feature-content"><h2>Think in Vim.<br><em>Chat in Hoshi.</em></h2><p data-en="Navigate conversations like code. Read, search, branch, and return to your draft without reaching for the mouse." data-ja="会話をコードのように移動。マウスに手を伸ばさず、読む、検索する、分岐する、下書きへ戻る。">像浏览代码一样浏览对话。不用伸手找鼠标，就能阅读、搜索、创建分支，然后回到草稿。</p><div class="vim-window"><div class="vim-log"><span class="line-no">01</span><span>› Why did this test fail?</span><span class="line-no">02</span><span class="dim">The fixture loads before the temporary directory is ready.</span><span class="line-no">03</span><span>› How should we fix it?</span><span class="line-no">04</span><span class="cursor-line">The setup should create the directory first.<b>▌</b></span></div><div class="vim-keybar"><kbd>j</kbd><kbd>k</kbd><kbd>g</kbd><kbd>G</kbd><kbd>/</kbd><kbd>i</kbd><span>NORMAL</span></div></div><a href="vim.html" data-en="Read the keyboard guide ↗" data-ja="キー操作ガイド ↗">查看键盘指南 ↗</a></div></section>
-<section class="feature eco-feature" id="eco"><div class="section-label">04 / ECO ENGINE</div><div class="feature-content"><h2>Small models.<br><em>Smarter context.</em></h2><p data-en="Adaptive context compression designed for local AI. Keep the useful parts of a long session and leave room for what comes next." data-ja="ローカル AI のための適応型コンテキスト圧縮。長いセッションの要点を残し、次の質問のための余白を作ります。">为本地 AI 设计的自适应上下文压缩。保留长会话里有用的部分，为下一次提问留下空间。</p><div class="compression"><div class="context-stack"><span>System instructions</span><span>Conversation history</span><span>Relevant code</span><span>Tool results</span><span>Current question</span></div><button id="eco-toggle" type="button" class="eco-button">Enable ECO <b>→</b></button><div class="context-result" id="context-result"><strong><span id="context-label">Context · illustrative</span></strong><span>Relevant code</span><span>Current question</span><span>Recent decisions</span><small>less overhead · more room</small></div></div><p class="fine-print" data-en="Use /eco on, /eco off or /eco status. The actual reduction depends on the model window and conversation." data-ja="/eco on、/eco off、/eco status で操作します。実際の削減量はモデルのウィンドウと会話内容によって変わります。">用 /eco on、/eco off 或 /eco status 操作。实际减少量取决于模型窗口和对话内容。</p></div></section>
-<section class="models" id="models"><div class="section-label">05 / ONE INTERFACE</div><div><h2 data-en="Your machine. Your models. Your rules." data-ja="あなたのマシン。モデル。ルール。">你的机器。你的模型。你的规则。</h2><p data-en="Switch from a local Qwen model to cloud intelligence with /model. The terminal workflow stays the same." data-ja="/model でローカルの Qwen からクラウドへ。ターミナルの操作は変わりません。">用 /model 从本地 Qwen 切换到云端智能，终端工作流始终不变。</p></div><div class="model-map"><div><small>LOCAL</small><b>Ollama</b><b>Qwen</b><b>Intel NPU</b><b>OpenVINO GenAI</b></div><div class="switch-line"><span>hoshi</span><span>↔</span></div><div><small>CLOUD</small><b>AWS Bedrock</b><b>OpenAI</b><b>Anthropic</b><b>Gemini / DeepSeek</b></div></div></section>
-<section class="bento"><div class="section-label">06 / BUILT FOR FLOW</div><div class="bento-grid"><article><small>01</small><h3>One binary.<br>No runtime.</h3><p data-en="A Go binary for Linux, macOS and Windows." data-ja="Linux、macOS、Windows 向けの Go バイナリ。">面向 Linux、macOS、Windows 的 Go 二进制文件。</p></article><article><small>02</small><h3>Read.<br>Search. Edit. Execute.</h3><p data-en="Choose chat, readonly or full harness permissions." data-ja="chat、readonly、full の権限を選べます。">选择 chat、readonly 或 full Harness 权限。</p></article><article><small>03</small><h3>Conversations<br>that branch.</h3><p data-en="Fork ideas without losing the original context." data-ja="元のコンテキストを失わずに分岐。">用 /fork 分支探索，不丢失原始上下文。</p></article><article><small>04</small><h3>Queue<br>without waiting.</h3><p data-en="Steer now. Follow up next. Keep thinking." data-ja="今すぐ指示、次にフォローアップ。思考を止めない。">现在插话，下一轮排队。让模型继续思考。</p></article><article><small>05</small><h3>Every token<br>in view.</h3><p data-en="Usage, context and cost stay visible." data-ja="使用量、コンテキスト、コストを表示。">用量、上下文和费用始终可见。</p></article><article><small>06</small><h3>Terminal-first.<br>Web-ready.</h3><p><code>/web start</code></p></article></div></section>
-<section class="install" id="install"><div class="section-label">07 / START HERE</div><div><h2>Stay in your terminal.<br><em>Stay in flow.</em></h2><p data-en="Download one binary, choose a model, and begin." data-ja="バイナリを一つ取得し、モデルを選んで始めます。">下载一个二进制文件，选择模型，然后开始。</p><pre><code>hoshi model</code></pre><a class="button" href="https://github.com/iamcheyan/hoshi/releases/latest" data-en="Download Hoshi ↓" data-ja="Hoshi をダウンロード ↓">下载 Hoshi ↓</a><div class="downloads"><p data-en="Direct downloads · latest release" data-ja="直接ダウンロード · 最新リリース">直接下载 · 最新版本</p><p>Windows: <a href="https://github.com/iamcheyan/hoshi/releases/latest/download/hoshi-windows-amd64.exe">AMD64</a> · <a href="https://github.com/iamcheyan/hoshi/releases/latest/download/hoshi-windows-arm64.exe">ARM64</a><br>Linux: <a href="https://github.com/iamcheyan/hoshi/releases/latest/download/hoshi-linux-amd64">AMD64</a> · <a href="https://github.com/iamcheyan/hoshi/releases/latest/download/hoshi-linux-arm64">ARM64</a><br>macOS: <a href="https://github.com/iamcheyan/hoshi/releases/latest/download/hoshi-darwin-amd64">AMD64</a> · <a href="https://github.com/iamcheyan/hoshi/releases/latest/download/hoshi-darwin-arm64">ARM64</a></p></div><a href="docs.html" data-en="Configuration guide ↗" data-ja="設定ガイド ↗">配置手册 ↗</a></div></section>
-</main><footer><span>hoshi · open source, terminal native</span><a href="https://github.com/iamcheyan/hoshi">GitHub ↗</a></footer>
+  <!-- Hero -->
+  <section class="hero">
+    <div class="hero-top">
+      <p class="eyebrow">
+        <span class="eyebrow-seal" aria-hidden="true">星</span>
+        <span data-en="LOCAL-FIRST AI WORKBENCH · SINGLE GO BINARY" data-ja="ローカル優先 AI ワークベンチ · 単一 Go バイナリ">本地优先 AI 工作台 · 单一 Go 二进制</span>
+      </p>
+      <h1 data-en="A quiet instrument for terminal and web." data-ja="静かな道具、端末とウェブをひとつに。">静谧工具，兼得终端与网页。</h1>
+      <p class="lede" data-en="Hoshi brings Vim-native terminal editing, a full-featured local WebChat agent, and deep optimizations for local and offline models into one lightweight binary—keeping your code, history, and models on your own machine." data-ja="Hoshi は Vim ライクな端末編集、本格的なローカル WebChat エージェント、そしてローカル・オフラインモデル向けの深い最適化をひとつの軽量バイナリに統合します。コードも履歴も、すべて手元のマシンに留まります。">Hoshi 将类 Vim 终端编辑、完整能力的本地网页智能体，以及面向本地与离线模型的深度优化融于单一轻量二进制文件之中——代码、历史与模型始终留在你的本机。</p>
+      <div class="hero-actions">
+        <a class="btn-primary" href="#install" data-en="Download Hoshi ↓" data-ja="Hoshi を入手 ↓">下载 Hoshi ↓</a>
+        <a class="btn-secondary" href="https://github.com/iamcheyan/hoshi" target="_blank" rel="noopener noreferrer" data-en="GitHub ↗" data-ja="GitHub ↗">GitHub ↗</a>
+        <a class="hero-link" href="docs.html" data-en="Configuration guide" data-ja="設定マニュアル">配置手册</a>
+      </div>
+      <div class="hero-pillars">
+        <span><i></i><b data-en="Vim-native TUI" data-ja="Vim ネイティブ端末">类 Vim 终端编辑</b></span>
+        <span><i></i><b data-en="Local WebChat Agent" data-ja="ローカル WebChat エージェント">本地网页智能体</b></span>
+        <span><i></i><b data-en="Offline & Local Models" data-ja="ローカル・オフライン最適化">本地离线模型优化</b></span>
+      </div>
+    </div>
+
+    <!-- Interactive Dual-Surface Showcase -->
+    <div class="showcase" aria-label="Interactive preview">
+      <div class="showcase-bar">
+        <div class="showcase-tabs" role="tablist">
+          <button type="button" class="showcase-tab is-active" data-tab="tui" role="tab" aria-selected="true" data-en="Terminal · Vim" data-ja="端末 · Vim">终端 · Vim</button>
+          <button type="button" class="showcase-tab" data-tab="web" role="tab" aria-selected="false" data-en="WebChat · Agent" data-ja="WebChat · エージェント">网页 · Agent</button>
+        </div>
+        <span class="showcase-meta" id="showcaseMeta">hoshi · ~/workspace/hoshi · main</span>
+      </div>
+
+      <!-- Tab 1: Terminal Vim View -->
+      <div class="showcase-panel is-active" id="panel-tui" role="tabpanel">
+        <div class="tui-frame">
+          <div class="tui-head">
+            <span class="tui-mode-badge" id="tuiModeBadge">NORMAL</span>
+            <span>Qwen4-35B-A3B · harness: full · ECO on · 18% ctx</span>
+          </div>
+          <div class="tui-lines">
+            <span class="tui-ln">01</span><span class="tui-user">› Check why the diff drawer clips long added lines when scrolled right.</span>
+            <span class="tui-ln">02</span><span class="tui-dim">  ▸ read internal/webchat/page.html:4436-4450  (15 lines)</span>
+            <span class="tui-ln">03</span><span class="tui-dim">  ~ edit internal/webchat/page.html  +6 -1</span>
+            <span class="tui-ln">04</span><span><span class="tui-del">- grid-template-columns: 36px 36px 18px minmax(0, 1fr);</span></span>
+            <span class="tui-ln">05</span><span><span class="tui-add">+ grid-template-columns: 36px 36px 18px minmax(max-content, 1fr);</span></span>
+            <span class="tui-ln">06</span><span class="tui-active-row" id="tuiPromptLine">  ✓ go test ./internal/webchat  (1.57s) — press i to reply or / to search<span class="tui-cursor"></span></span>
+          </div>
+          <div class="tui-footer">
+            <div class="tui-mode-switches" aria-label="Preview Vim modes">
+              <button type="button" class="tui-mode-btn is-active" data-vim="normal">Esc · NORMAL</button>
+              <button type="button" class="tui-mode-btn" data-vim="insert">i · INSERT</button>
+              <button type="button" class="tui-mode-btn" data-vim="cmd">: · COMMAND</button>
+            </div>
+            <span id="tuiHint">j/k browse · / search · Space menu · Enter steer</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 2: WebChat Agent View -->
+      <div class="showcase-panel" id="panel-web" role="tabpanel">
+        <div class="web-frame">
+          <aside class="web-sidebar" aria-hidden="true">
+            <div class="web-side-title">Sessions</div>
+            <div class="web-side-item is-active">Diff 抽屉与工具调用</div>
+            <div class="web-side-item">Qwen4 本地模型调优</div>
+            <div class="web-side-item">日本語会話の練習</div>
+            <div class="web-side-item">Pi v3 会话分支对比</div>
+          </aside>
+          <div class="web-main">
+            <div class="web-topbar">
+              <span class="web-model">Qwen4-35B-A3B-6bit ▾</span>
+              <span class="web-pill-row">
+                <span class="web-pill is-full">• full · ⇧Tab</span>
+                <span class="web-pill">◯ 18%</span>
+              </span>
+            </div>
+            <div class="web-tool-bundle">
+              <span>✓ 查阅了 3 个文件 · 执行了 2 次搜索</span>
+              <span>▾</span>
+            </div>
+            <div class="web-diff-mini">
+              <div class="web-diff-mini-head">
+                <span>edit · internal/webchat/server.go</span>
+                <span style="color:var(--sage)">+12</span>
+              </div>
+              <div class="web-diff-mini-body">
+                <span class="tui-dim">@@ -279,3 +279,6 @@</span>
+                <span class="tui-add">+ mux.HandleFunc("POST /api/sessions/{id}/steer", s.steerSessionHandler)</span>
+                <span class="tui-add">+ mux.HandleFunc("POST /api/sessions/{id}/compact", s.compactSession)</span>
+              </div>
+            </div>
+            <div class="web-composer-mini">
+              <span data-en="Type / for skills & commands, @ to mention files…" data-ja="/ でスキルとコマンド、@ でファイル参照…">输入 / 调用技能与命令，输入 @ 引用工作区文件…</span>
+              <span>↑</span>
+            </div>
+            <div class="web-meta-mini">
+              <span>~/workspace/hoshi</span>
+              <span>⎇ main •</span>
+              <span>+157 -44</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 01: Vim-style Terminal Editing -->
+  <section class="band" id="vim">
+    <div class="band-index">
+      <span class="band-num">〇一</span>
+      <span class="band-kicker" data-en="TERMINAL · VIM" data-ja="端末 · VIM">终端 · VIM</span>
+    </div>
+    <div class="band-body">
+      <h2 data-en="Move through long conversations the way you edit code." data-ja="コードを編集するように、長い会話を自在に行き来する。">像编辑代码一样，在长对话中自如穿行。</h2>
+      <p class="band-intro" data-en="Hoshi starts in NORMAL mode so reading, searching, and branching never fight with your draft. Hands stay on the home row—from browsing a diff to steering a running agent." data-ja="Hoshi は NORMAL モードで起動し、閲覧・検索・分岐が下書きを邪魔しません。差分を読むところから実行中エージェントへの軌道修正まで、ホームポジションのまま完結します。">Hoshi 默认以 NORMAL 模式启动，回看历史、全文搜索与分支探索绝不冲掉正在写的草稿。双手无需离开主键盘区，就能完成从查阅代码到中途纠偏的全部操作。</p>
+
+      <div class="spec-grid">
+        <article class="spec-item">
+          <h3><span data-en="Modal reading & drafting" data-ja="モーダル閲覧と入力">模态阅读与起草</span><span class="spec-tag">NORMAL / INSERT</span></h3>
+          <p data-en="Press Esc mid-sentence to inspect an earlier tool output with j/k, search with /, then press i to return right to your cursor." data-ja="入力の途中で Esc を押し、j/k で過去のツール出力を確認、/ で検索し、i ですぐ元のカーソルへ戻れます。">写到一半按 Esc 即可用 j/k 回看前文或工具输出、用 / 检索关键词，再按 i 无缝回到原光标位置继续输入。</p>
+        </article>
+        <article class="spec-item">
+          <h3><span data-en="Steer & follow-up queues" data-ja="割り込み指示と予約キュー">实时插话与排队</span><span class="spec-tag">Enter / Alt+Enter</span></h3>
+          <p data-en="Don't wait for a multi-step tool run to finish. Steer the agent right after the current tool batch, or queue follow-ups cleanly." data-ja="複数ツールの完了を待つ必要はありません。現在のツール完了直後に割り込み指示を送るか、次のタスクをキューに積めます。">多轮工具执行期间不必干等：按 Enter 在当前工具批次后立刻插话纠偏，按 Alt+Enter 排入下一轮自动执行。</p>
+        </article>
+        <article class="spec-item">
+          <h3><span data-en="Parallel tabs & command mode" data-ja="並列タブとコマンドモード">并行标签页与命令模式</span><span class="spec-tag">: / Space</span></h3>
+          <p data-en="Run multiple independent tasks side by side with /tabnew and /tabfork, switch models with Space m, and review edits via /changes." data-ja="/tabnew や /tabfork で複数タスクを並列実行。Space m でモデル切替、/changes で変更点を一覧できます。">用 /tabnew 与 /tabfork 并行推进多个任务，按 Space 打开命令菜单，通过 :model、/changes、/tree 精准掌控上下文。</p>
+        </article>
+        <article class="spec-item">
+          <h3><span data-en="Pi v3 tree sessions" data-ja="Pi v3 ツリー形式セッション">Pi v3 树状会话兼容</span><span class="spec-tag">JSONL</span></h3>
+          <p data-en="Conversations are stored as open, tree-structured Pi v3 JSONL files. Fork any turn to explore an alternative without losing history." data-ja="会話はオープンな Pi v3 ツリー JSONL で保存。どの時点からでも履歴を失わずに分岐して別案を試せます。">直接读写开放的 Pi v3 树状 JSONL 格式，随时从任意节点分叉尝试另一种实现方案，也可与 Pi CLI 双向续接。</p>
+        </article>
+      </div>
+
+      <div class="key-strip">
+        <div class="key-group">
+          <span class="key-pair"><kbd>i</kbd><span data-en="Insert" data-ja="入力">输入</span></span>
+          <span class="key-pair"><kbd>Esc</kbd><span data-en="Normal" data-ja="閲覧">浏览</span></span>
+          <span class="key-pair"><kbd>j</kbd><kbd>k</kbd><span data-en="Scroll" data-ja="移動">翻页</span></span>
+          <span class="key-pair"><kbd>/</kbd><span data-en="Search" data-ja="検索">搜索</span></span>
+          <span class="key-pair"><kbd>Space</kbd><span data-en="Menu" data-ja="メニュー">菜单</span></span>
+          <span class="key-pair"><kbd>Ctrl+O</kbd><span data-en="Expand tools" data-ja="ツール展開">展开工具</span></span>
+        </div>
+        <a class="hero-link" href="vim.html" data-en="Full keyboard guide ↗" data-ja="キー操作一覧 ↗">完整按键指南 ↗</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- 02: Local WebChat Agent -->
+  <section class="band" id="webchat">
+    <div class="band-index">
+      <span class="band-num">〇二</span>
+      <span class="band-kicker" data-en="LOCAL WEB AGENT" data-ja="ローカル WEB">本地网页智能体</span>
+    </div>
+    <div class="band-body">
+      <h2 data-en="The same agent engine, distilled into a serene browser workspace." data-ja="同じエージェント基盤を、静かで快適なブラウザ作業空間へ。">同一套原生引擎，延伸至克制优雅的本地网页端。</h2>
+      <p class="band-intro" data-en="Run /web start to open a loopback-only WebChat interface that directly reuses the CLI's tool harness, skills, MCP servers, and approval boundaries—plus visual diffs and offline voice." data-ja="/web start でローカル限定の WebChat を起動。CLI のツールハーネス、スキル、MCP サーバー、権限確認をそのまま再利用し、視覚的な差分レビューやオフライン音声会話も備えています。">运行 <code>/web start</code> 即可启动仅绑定本机回环的网页工作台。它直接复用 CLI 的工具引擎、Skills、MCP 与安全边界，并带来更直观的视觉体验与离线语音交互。</p>
+
+      <div class="spec-grid">
+        <article class="spec-item">
+          <h3><span data-en="Workspace & mode control" data-ja="作業ディレクトリと権限">工作区选择与模式切换</span><span class="spec-tag">⇧Tab</span></h3>
+          <p data-en="Pick any local repository (with live Git branch & dirty status) and toggle between Read-only, Full, and Chat modes anytime." data-ja="任意のローカルディレクトリを選択（Git ブランチ・変更状態を自動表示）し、読み取り専用・フル・チャットを自在に切替。">支持搜索最近目录或调用系统目录选择器，自动识别 Git 分支状态，按 ⇧Tab 随时在只读与完整模式间切换。</p>
+        </article>
+        <article class="spec-item">
+          <h3><span data-en="Diff review drawer & inline approval" data-ja="差分ドロワーと承認カード">代码变更抽屉与内联审批</span><span class="spec-tag">/changes</span></h3>
+          <p data-en="Inspect all uncommitted Git edits with line-numbered diffs, @-mention files back to the model, revert per file, and approve external writes inline." data-ja="未コミット変更を行番号付き差分で一覧レビュー。@参照やファイル単位の取り消し、作業領域外書き込みの承認も画面内で完結。">右侧抽屉以双行号彩色 Diff 审阅全部未提交改动，支持一键 @引用 或单文件撤销；越界与敏感目录写入支持网页内联确认。</p>
+        </article>
+        <article class="spec-item">
+          <h3><span data-en="Skills, MCP, @mentions & steering" data-ja="スキル・MCP・@参照・軌道修正">技能、MCP、@文件与插话</span><span class="spec-tag">/ · @</span></h3>
+          <p data-en="Autocomplete workspace files with @, trigger local /skill: prompts and /compact with /, toggle MCP servers live, and steer mid-generation." data-ja="@ でファイルを補完し、/ でローカルスキルや /compact を実行。MCP のオンオフや生成中の割り込み指示にも対応します。">输入 @ 毫秒级检索工作区文件，输入 / 触发本地 Skills 与 /compact；支持中途插话纠偏、待发送队列与任意节点分叉。</p>
+        </article>
+        <article class="spec-item">
+          <h3><span data-en="Full-duplex offline voice" data-ja="完全オフライン音声会話">全双工离线实时语音</span><span class="spec-tag">Whisper + TTS</span></h3>
+          <p data-en="Talk naturally to local models with Whisper STT, Smart Turn v3 endpointing, AivisSpeech / VOICEVOX / Qwen3-TTS, and Haru-4B—100% offline." data-ja="Whisper STT、Smart Turn v3、AivisSpeech / VOICEVOX / Qwen3-TTS、Haru-4B による完全オフラインの自然な音声会話。">内置完全离线语音链路：本地 Whisper 识别、Smart Turn v3 防抢话、AivisSpeech / VOICEVOX / Qwen3-TTS 与 Haru-4B 自然打断，适合语言练习与免提对话。</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- 03: Local & Offline Model Optimization -->
+  <section class="band" id="local">
+    <div class="band-index">
+      <span class="band-num">〇三</span>
+      <span class="band-kicker" data-en="LOCAL MODELS" data-ja="ローカル最適化">本地模型优化</span>
+    </div>
+    <div class="band-body">
+      <h2 data-en="Thoughtfully tuned for local silicon and smaller windows." data-ja="ローカルの計算資源と小さなコンテキストに寄り添う設計。">为本地算力与有限上下文窗口专门打磨。</h2>
+      <p class="band-intro" data-en="Running models locally shouldn't feel like a second-class fallback. Hoshi manages context budgets, keeps small models fast, auto-starts local servers, and switches to cloud models without changing a single habit." data-ja="ローカルモデルは妥協案ではありません。Hoshi はコンテキスト予算を整え、小型モデルを軽快に保ち、ローカルサーバーを自動起動し、必要なら同じ操作感のままクラウドへ切り替えられます。">本地与离线模型不该是退而求其次的体验。Hoshi 从上下文预算、推理延迟到本地后端拉起做了全链路优化，同时让本地与云端模型共享完全一致的工作流。</p>
+
+      <!-- Interactive ECO Context Budget Demo -->
+      <div class="eco-card">
+        <div class="eco-head">
+          <div>
+            <strong data-en="ECO Adaptive Context Engine" data-ja="ECO 適応型コンテキストエンジン">ECO 自适应上下文引擎</strong>
+            <span id="ecoCaption" data-en="Standard mode: verbose tool logs crowd an 8K–16K local window." data-ja="標準モード：長いツール出力が 8K〜16K のローカル枠を圧迫します。">标准模式：冗长工具输出容易挤满 8K–16K 本地上下文窗口。</span>
+          </div>
+          <button type="button" class="eco-switch" id="ecoToggle">
+            <span id="ecoToggleText" data-en="Preview ECO mode" data-ja="ECO モードを試す">预览 ECO 模式</span>
+          </button>
+        </div>
+        <div class="eco-meter">
+          <div class="eco-bar" aria-hidden="true">
+            <div class="eco-seg sys" id="segSys" style="width:14%"></div>
+            <div class="eco-seg tools" id="segTools" style="width:52%"></div>
+            <div class="eco-seg hist" id="segHist" style="width:24%"></div>
+            <div class="eco-seg free" id="segFree" style="width:10%"></div>
+          </div>
+          <div class="eco-legend">
+            <span><i style="background:var(--muted)"></i><b data-en="System" data-ja="システム">系统指令</b> <em id="valSys">14%</em></span>
+            <span><i style="background:var(--accent)"></i><b data-en="Tool output" data-ja="ツール出力">工具输出</b> <em id="valTools">52%</em></span>
+            <span><i style="background:var(--indigo)"></i><b data-en="History" data-ja="会話履歴">对话历史</b> <em id="valHist">24%</em></span>
+            <span><i style="background:var(--sage);opacity:.65"></i><b data-en="Room to think" data-ja="思考の余白">剩余思考空间</b> <em id="valFree">10%</em></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="spec-grid" style="margin-top:28px">
+        <article class="spec-item">
+          <h3><span data-en="Single-turn flash mode" data-ja="単発高速モード">单回合极速模式</span><span class="spec-tag">Flash</span></h3>
+          <p data-en="Skip history replay and thinking overhead for quick one-off Q&A—dramatically cutting time-to-first-token on local 4B–35B models." data-ja="履歴送信や推論オーバーヘッドを省く 1 問 1 答モード。ローカル小型モデルの応答開始を大幅に高速化します。">不携带历史上下文、直出精炼回答，显著降低本地小模型与端侧模型的首字延迟。</p>
+        </article>
+        <article class="spec-item">
+          <h3><span data-en="Auto-start & Intel NPU direct" data-ja="自動起動と Intel NPU 直結">本地模型自动拉起与 NPU 直连</span><span class="spec-tag">MLX / OpenVINO</span></h3>
+          <p data-en="Pick a local MLX or Ollama model and Hoshi starts it on demand, or connect directly to an Intel NPU via OpenVINO GenAI with no HTTP server." data-ja="ローカル MLX / Ollama モデルを選択するだけで自動起動。Intel NPU へは OpenVINO GenAI で直接推論できます。">选中本地 MLX / Ollama 模型可按需自动启动；在 Windows / Linux 上支持直连 Intel NPU（OpenVINO GenAI）离线推理。</p>
+        </article>
+      </div>
+
+      <div class="providers-strip">
+        <div class="provider-col">
+          <small data-en="LOCAL & OFFLINE" data-ja="ローカル · オフライン">本地与离线推理</small>
+          <div class="provider-tags">
+            <span>MLX</span>
+            <span>Ollama</span>
+            <span>llama.cpp</span>
+            <span>Intel NPU (OpenVINO)</span>
+            <span>OpenAI-compatible</span>
+          </div>
+        </div>
+        <div class="provider-col">
+          <small data-en="CLOUD PROVIDERS" data-ja="クラウドプロバイダー">云端模型一处切换</small>
+          <div class="provider-tags">
+            <span>AWS Bedrock</span>
+            <span>Anthropic</span>
+            <span>OpenAI</span>
+            <span>Gemini</span>
+            <span>DeepSeek</span>
+            <span>OpenRouter</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 04: Restraint & Craft -->
+  <section class="band" id="craft">
+    <div class="band-index">
+      <span class="band-num">〇四</span>
+      <span class="band-kicker" data-en="RESTRAINT" data-ja="設計思想">克制与边界</span>
+    </div>
+    <div class="band-body">
+      <h2 data-en="Quiet defaults. Clear boundaries. Zero bloat." data-ja="控えめな既定値。明確な境界。余計な依存なし。">克制的默认策略，清晰的权限边界。</h2>
+      <div class="spec-grid">
+        <article class="spec-item">
+          <h3 data-en="One Go binary, zero runtime" data-ja="単一 Go バイナリ、ランタイム不要">单一 Go 二进制，零运行时依赖</h3>
+          <p data-en="Ships as one native executable for macOS, Linux, and Windows—with the terminal UI, tool engine, and WebChat embedded inside." data-ja="macOS・Linux・Windows 向けの単一実行ファイル。端末 UI、ツール基盤、WebChat をすべて内蔵します。">无需安装 Node.js 或配置复杂依赖，一个原生二进制即可在 macOS、Linux 与 Windows 上开箱运行。</p>
+        </article>
+        <article class="spec-item">
+          <h3 data-en="Read-only by default" data-ja="既定は読み取り専用">默认只读，显式授权</h3>
+          <p data-en="Starts safely in readonly mode. Switching to full enables edits and shell commands, while writes outside the workspace or to sensitive dotfiles still ask first." data-ja="安全な readonly で開始。full 切替後も作業領域外や機密ディレクトリへの書き込みは都度確認します。">默认仅开放只读查阅工具；切至 full 模式后，工作区外、主目录及敏感配置目录的写入依然会弹出确认。</p>
+        </article>
+        <article class="spec-item">
+          <h3 data-en="Local loopback & data ownership" data-ja="ローカル限定とデータ所有権">数据完全留在本地</h3>
+          <p data-en="WebChat binds strictly to loopback with origin and CSRF checks. Every transcript is readable plain JSONL on your disk." data-ja="WebChat はループバック限定で Origin・CSRF を検証。会話履歴はすべて手元の読みやすい JSONL に保存されます。">网页服务仅绑定本机回环并校验同源与 CSRF；所有对话均以可读文本 JSONL 存放在本机。</p>
+        </article>
+        <article class="spec-item">
+          <h3 data-en="Open source & transparent" data-ja="オープンソースで透明">开源、透明、可审计</h3>
+          <p data-en="Every token count, context percentage, tool call, and diff stays visible. Inspect or extend the code freely on GitHub." data-ja="トークン数、コンテキスト占有率、ツール実行、差分がすべて見えます。ソースコードは GitHub で公開しています。">每一次工具调用、上下文占比与模型消耗清晰可见，全部源码开放于 GitHub。</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- 05: Install -->
+  <section class="band" id="install">
+    <div class="band-index">
+      <span class="band-num">〇五</span>
+      <span class="band-kicker" data-en="GET STARTED" data-ja="はじめる">开始使用</span>
+    </div>
+    <div class="band-body">
+      <h2 data-en="Download one binary and begin." data-ja="バイナリをひとつ置いて、すぐ始める。">下载一个文件，即刻开始。</h2>
+      <div class="install-box">
+        <div>
+          <pre><code># Choose a local or cloud model
+hoshi model
+
+# Start in your project directory (Vim TUI)
+hoshi
+
+# Launch the local WebChat agent
+hoshi /web start</code></pre>
+          <div class="section-foot">
+            <a class="btn-primary" href="https://github.com/iamcheyan/hoshi/releases/latest" target="_blank" rel="noopener noreferrer" data-en="Latest Release ↓" data-ja="最新リリース ↓">获取最新版本 ↓</a>
+            <a class="btn-secondary" href="docs.html" data-en="Configuration Guide ↗" data-ja="設定マニュアル ↗">配置手册 ↗</a>
+          </div>
+        </div>
+        <div class="dl-list" aria-label="Direct binary downloads">
+          <div class="dl-row">
+            <span class="dl-os">macOS</span>
+            <span class="dl-links">
+              <a href="https://github.com/iamcheyan/hoshi/releases/latest/download/hoshi-darwin-arm64">Apple Silicon</a>
+              <a href="https://github.com/iamcheyan/hoshi/releases/latest/download/hoshi-darwin-amd64">Intel</a>
+            </span>
+          </div>
+          <div class="dl-row">
+            <span class="dl-os">Linux</span>
+            <span class="dl-links">
+              <a href="https://github.com/iamcheyan/hoshi/releases/latest/download/hoshi-linux-amd64">AMD64</a>
+              <a href="https://github.com/iamcheyan/hoshi/releases/latest/download/hoshi-linux-arm64">ARM64</a>
+            </span>
+          </div>
+          <div class="dl-row">
+            <span class="dl-os">Windows</span>
+            <span class="dl-links">
+              <a href="https://github.com/iamcheyan/hoshi/releases/latest/download/hoshi-windows-amd64.exe">AMD64</a>
+              <a href="https://github.com/iamcheyan/hoshi/releases/latest/download/hoshi-windows-arm64.exe">ARM64</a>
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span>hoshi · 星 — <span data-en="open source, local-first AI workbench" data-ja="オープンソース・ローカル優先 AI ワークベンチ">开源、本地优先的 AI 工作台</span></span>
+  <div class="footer-links">
+    <a href="features.html" data-en="Features" data-ja="機能ガイド">功能指南</a>
+    <a href="vim.html" data-en="Vim Guide" data-ja="Vim ガイド">Vim 手册</a>
+    <a href="docs.html" data-en="Docs" data-ja="ドキュメント">配置文档</a>
+    <a href="https://github.com/iamcheyan/hoshi" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+  </div>
+</footer>
+
 <script>
-const requested=new URLSearchParams(location.search).get('lang');
-const lang=['en','ja'].includes(requested)?requested:'zh';
-if(lang==='en'||lang==='ja')document.querySelectorAll('[data-'+lang+']').forEach(e=>e.textContent=e.dataset[lang]);
-document.querySelectorAll('a[href="docs.html"],a[href="vim.html"]').forEach(a=>{if(lang==='en'||lang==='ja')a.search='?lang='+lang});
-const eco=document.querySelector('#eco-toggle');eco.addEventListener('click',()=>{const on=!eco.classList.contains('on');eco.classList.toggle('on',on);eco.innerHTML=on?'ECO enabled <b>✓</b>':'Enable ECO <b>→</b>';document.querySelector('#context-result').classList.toggle('active',on)});
-</script><script src="simulator.js"></script><script>HoshiSimulator.mount(document.querySelector('#demo'));</script></body></html>
+(function () {
+  // 1. Trilingual localization (zh / en / ja)
+  const requested = new URLSearchParams(location.search).get('lang');
+  const lang = ['en', 'ja'].includes(requested) ? requested : 'zh';
+  document.documentElement.lang = lang === 'zh' ? 'zh-CN' : lang;
+  if (lang !== 'zh') {
+    document.querySelectorAll('[data-' + lang + ']').forEach(el => {
+      el.textContent = el.dataset[lang];
+    });
+    const titles = {
+      en: 'hoshi · A quiet instrument for terminal and web',
+      ja: 'hoshi · 静かな道具、端末とウェブをひとつに'
+    };
+    document.title = titles[lang];
+    document.querySelectorAll('a[href$=".html"]').forEach(a => {
+      a.search = '?lang=' + lang;
+    });
+  }
+  function updateLanguageLinks() {
+    document.querySelectorAll('[data-lang]').forEach(a => {
+      a.hash = location.hash;
+      if (a.dataset.lang === lang) a.setAttribute('aria-current', 'page');
+    });
+  }
+  updateLanguageLinks();
+  window.addEventListener('hashchange', updateLanguageLinks);
+
+  // 2. Hero Dual-Surface Showcase Tabs (Terminal Vim <-> WebChat Agent)
+  const tabs = document.querySelectorAll('.showcase-tab');
+  const meta = document.getElementById('showcaseMeta');
+  tabs.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const target = btn.dataset.tab;
+      tabs.forEach(t => {
+        const active = t === btn;
+        t.classList.toggle('is-active', active);
+        t.setAttribute('aria-selected', String(active));
+      });
+      document.getElementById('panel-tui').classList.toggle('is-active', target === 'tui');
+      document.getElementById('panel-web').classList.toggle('is-active', target === 'web');
+      if (meta) {
+        meta.textContent = target === 'tui'
+          ? 'hoshi · ~/workspace/hoshi · main'
+          : 'http://127.0.0.1:8765 · loopback only';
+      }
+    });
+  });
+
+  // 3. Interactive Vim Mode Preview inside TUI frame
+  const badge = document.getElementById('tuiModeBadge');
+  const promptLine = document.getElementById('tuiPromptLine');
+  const hint = document.getElementById('tuiHint');
+  const vimStates = {
+    normal: {
+      badge: 'NORMAL', cls: 'tui-mode-badge',
+      line: '  ✓ go test ./internal/webchat  (1.57s) — press i to reply or / to search',
+      hint: 'j/k browse · / search · Space menu · Enter steer'
+    },
+    insert: {
+      badge: 'INSERT', cls: 'tui-mode-badge is-insert',
+      line: '› Also add a mobile 390px assertion to TestWebToolCallsBrowser',
+      hint: 'Enter steer now · Alt+Enter queue follow-up · Esc return to NORMAL'
+    },
+    cmd: {
+      badge: 'COMMAND', cls: 'tui-mode-badge is-cmd',
+      line: ':model Qwen4-35B-A3B-6bit',
+      hint: ':model · :harness full · :compact · :changes · :web start'
+    }
+  };
+  const vimBtns = document.querySelectorAll('.tui-mode-btn');
+  vimBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const st = vimStates[btn.dataset.vim];
+      if (!st) return;
+      vimBtns.forEach(b => b.classList.toggle('is-active', b === btn));
+      badge.className = st.cls;
+      badge.textContent = st.badge;
+      promptLine.innerHTML = st.line + '<span class="tui-cursor"></span>';
+      hint.textContent = st.hint;
+    });
+  });
+
+  // 4. Interactive ECO Context Meter
+  let ecoOn = false;
+  const ecoBtn = document.getElementById('ecoToggle');
+  const ecoText = document.getElementById('ecoToggleText');
+  const ecoCaption = document.getElementById('ecoCaption');
+  const ecoCopy = {
+    zh: {
+      offBtn: '预览 ECO 模式', onBtn: 'ECO 已开启 ✓',
+      offCap: '标准模式：冗长工具输出容易挤满 8K–16K 本地上下文窗口。',
+      onCap: 'ECO 模式：有界工具读取 + 自动压缩，为本地模型留出近一半思考余量。'
+    },
+    en: {
+      offBtn: 'Preview ECO mode', onBtn: 'ECO enabled ✓',
+      offCap: 'Standard mode: verbose tool logs crowd an 8K–16K local window.',
+      onCap: 'ECO mode: bounded tool reads + adaptive compaction leave nearly half the window free.'
+    },
+    ja: {
+      offBtn: 'ECO モードを試す', onBtn: 'ECO 有効 ✓',
+      offCap: '標準モード：長いツール出力が 8K〜16K のローカル枠を圧迫します。',
+      onCap: 'ECO モード：有界ツール出力と適応圧縮で、思考のための余白を大きく確保します。'
+    }
+  }[lang];
+
+  ecoBtn.addEventListener('click', () => {
+    ecoOn = !ecoOn;
+    ecoBtn.classList.toggle('is-on', ecoOn);
+    ecoText.textContent = ecoOn ? ecoCopy.onBtn : ecoCopy.offBtn;
+    ecoCaption.textContent = ecoOn ? ecoCopy.onCap : ecoCopy.offCap;
+    const vals = ecoOn ? [12, 18, 22, 48] : [14, 52, 24, 10];
+    document.getElementById('segSys').style.width = vals[0] + '%';
+    document.getElementById('segTools').style.width = vals[1] + '%';
+    document.getElementById('segHist').style.width = vals[2] + '%';
+    document.getElementById('segFree').style.width = vals[3] + '%';
+    document.getElementById('valSys').textContent = vals[0] + '%';
+    document.getElementById('valTools').textContent = vals[1] + '%';
+    document.getElementById('valHist').textContent = vals[2] + '%';
+    document.getElementById('valFree').textContent = vals[3] + '%';
+  });
+})();
+</script>
+</body>
+</html>

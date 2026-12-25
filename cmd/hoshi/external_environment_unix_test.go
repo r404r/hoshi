@@ -26,3 +26,15 @@ test -z "${HOSHI_TAB_TOKEN+x}" && printf edited > "$1"
 		t.Error("editor inherited tab settings or did not edit the draft")
 	}
 }
+
+func TestShellWorkDirEnvironment(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOSHI_TAB_TOKEN", "fixture")
+	ctx := withToolWorkDir(t.Context(), dir)
+	if _, err := runShellToolWithUpdates(ctx, `{"command":"test -z \"${HOSHI_TAB_TOKEN+x}\" && test \"$PWD\" -ef . && touch ok"}`, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "ok")); err != nil {
+		t.Fatal(err)
+	}
+}
