@@ -10,13 +10,14 @@ func TestStreamingSelectionBrowser(t *testing.T) {
 	script := `(async()=>{
  const assert=(ok,label)=>{if(!ok)throw Error(label)};
  await browserWait(()=>document.querySelector('#message')&&generationTasks instanceof Map,'WebChat loaded');
- const row=sessionRow({id:'side-fixture',name:'Selectable session title'});$('list').append(row);
- const rowText=row.querySelector('.item-text');
+ if(document.body.classList.contains('collapsed')) $('railExpand').click();
+ await browserWait(()=>$('list').querySelector('.item-text')?.getBoundingClientRect().width>0,'sidebar title visible after expansion');
+ const rowText=$('list').querySelector('.item-text');
  assert(getComputedStyle(rowText).userSelect==='text','sidebar session title is selectable');
  const selection=getSelection(),sideRange=document.createRange();sideRange.setStart(rowText.firstChild,0);sideRange.setEnd(rowText.firstChild,10);
  selection.removeAllRanges();selection.addRange(sideRange);
  assert(selection.toString()==='Selectable','sidebar title selection remains precise');
- selection.removeAllRanges();document.dispatchEvent(new Event('selectionchange'));row.remove();
+ selection.removeAllRanges();document.dispatchEvent(new Event('selectionchange'));
  const article=node('article','msg'),reply=node('div','assistant'),p=node('p','', 'Keep this selected text stable');
  reply.append(p);article.append(reply);messageList.append(article);
  const task={article,reply};generationTasks.set('selection-fixture',task);
@@ -49,14 +50,20 @@ func TestStreamingSelectionBrowser(t *testing.T) {
  const codeText=codeReply.querySelector('code').firstChild,codeRange=document.createRange();
  codeRange.setStart(codeText,0);codeRange.setEnd(codeText,11);selection.addRange(codeRange);
  codeReply.querySelector('pre').dispatchEvent(new Event('selectstart',{bubbles:true}));
- updateStreamingAssistant(codeReply,'<pre><code class="language-go">fmt.Println("new")</code></pre>','~~~go\nfmt.Println("new")');
+ scheduleStreamDomPaint(()=>updateStreamingAssistant(codeReply,'<pre><code class="language-go">fmt.Println("new")</code></pre>','~~~go\nfmt.Println("new")'));
+ finishStreamingAssistant(codeReply);
  assert(selection.toString()==='fmt.Println'&&!codeReply.querySelector('.code-block'),'code copy frame waits until current selection ends');
  releaseStreamSelectionLocks();selection.removeAllRanges();document.dispatchEvent(new Event('selectionchange'));
  assert(codeReply.querySelector('.code-block .copy-code')&&codeReply.textContent.includes('new'),'streaming code gets the final copy frame');
  generationTasks.delete('code-selection-fixture');codeArticle.remove();
  const mathReply=node('div','assistant');
  updateStreamingAssistant(mathReply,'<p>Math stays <span>$x^2$</span></p>','Math stays $x^2$');
- assert(mathReply.querySelector('.math-inline'),'complete inline math gets its final rendering during the stream');
+ assert(!mathReply.querySelector('.math-inline'),'default streaming defers math decoration');
+ finishStreamingAssistant(mathReply);
+ assert(mathReply.querySelector('.math-inline'),'complete inline math renders at segment end');
+ const liveMath=node('div','assistant');
+ updateStreamingAssistant(liveMath,'<p>Math stays <span>$x^2$</span></p>','Math stays $x^2$',true);
+ assert(liveMath.querySelector('.math-inline'),'opt-in inline math renders during the stream');
  generationTasks.delete('selection-fixture');article.remove();
  })()`
 	handler := webChatBrowserPage(script, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -65,7 +72,7 @@ func TestStreamingSelectionBrowser(t *testing.T) {
 		case "/api/settings":
 			_, _ = io.WriteString(w, `{"language":"en"}`)
 		case "/api/sessions":
-			_, _ = io.WriteString(w, `[]`)
+			_, _ = io.WriteString(w, `[{"id":"side-fixture","name":"Selectable session title"}]`)
 		case "/api/models":
 			_, _ = io.WriteString(w, `{"installed":[],"current":""}`)
 		default:

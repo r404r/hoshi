@@ -8600,10 +8600,6 @@ function flushStreamSelection(element) {
     pendingStreamEnhancements.delete(element);
     enhanceAssistantContent(element);
   }
-  if (element.dataset.enhanceAfterSelection === 'true') {
-    delete element.dataset.enhanceAfterSelection;
-    enhanceAssistantContent(element);
-  }
   if (element.dataset.finishAfterSelection === 'true') {
     delete element.dataset.finishAfterSelection;
     const card = element.closest('.thinking-card');
@@ -8702,6 +8698,18 @@ function updateStreamingAssistant(element, html, text, enhanceWhileStreaming = f
   const hasCodeFence = /(?:^|\n)\s*(?:`{3,}|~{3,})/.test(text);
   const hasCompleteMath = /\$\$[\s\S]+?\$\$|\$[^$\n]+?\$/.test(text);
   updateStreamingHTML(element, html, hasCodeFence || hasCompleteMath);
+}
+
+// Tool calls and segment boundaries can end a reply before the turn ends.
+// Apply the last scheduled delta first, then decorate only after selection clears.
+function finishStreamingAssistant(element) {
+  flushStreamDomPaint();
+  if (streamSelectionLocks.has(element) || selectionTouches(element)) {
+    pendingStreamEnhancements.add(element);
+    pendingStreamReplies.add(element);
+    return;
+  }
+  enhanceAssistantContent(element);
 }
 
 function deferUntilSelectionClear(element, action) {
@@ -15052,7 +15060,7 @@ async function submitTurn({ text = '', files = [], fromTurn = null, keepTurnImag
         if (!segmentRaw && !activeReply.textContent.trim()) {
           activeReply.remove();
         } else if (messageList.contains(activeReply)) {
-          enhanceAssistantContent(activeReply);
+          finishStreamingAssistant(activeReply);
         }
       }
       const next = node('div', 'assistant');
@@ -15117,7 +15125,7 @@ async function submitTurn({ text = '', files = [], fromTurn = null, keepTurnImag
             activeReply.remove();
             activeReply = null;
           } else if (activeReply && segmentRaw) {
-            enhanceAssistantContent(activeReply);
+            finishStreamingAssistant(activeReply);
             activeReply = null;
           }
           const round = Number(payload.round ?? 0);
@@ -15308,12 +15316,7 @@ async function submitTurn({ text = '', files = [], fromTurn = null, keepTurnImag
     const finalReply = activeReply || reply;
     if (messageList.contains(finalReply) && !finalReply.querySelector('.reply-error-card')) {
       const follow = transcriptPinned;
-      if (streamSelectionLocks.has(finalReply) || selectionTouches(finalReply)) {
-        finalReply.dataset.enhanceAfterSelection = 'true';
-        pendingStreamReplies.add(finalReply);
-      } else {
-        enhanceAssistantContent(finalReply);
-      }
+      finishStreamingAssistant(finalReply);
       if (follow) scheduleStreamScroll();
     }
     if (!minimapSuspended) paintTurnMinimap();
