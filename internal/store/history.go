@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -42,20 +43,35 @@ type Session struct {
 	// Updated is display metadata from the persisted state or an external
 	// read-only session. It is never used as an authorization or storage key.
 	Updated      string
+	Empty        bool `json:"-"`
 	ContextStart int
 	Turns        []Turn
 }
 
 type Turn struct {
-	EstimatedCost                  *float64
-	CostSource                     string
-	Model, User, Assistant, Status string
-	Usage                          *chat.Usage
-	Attachments                    []Attachment
-	ToolRounds                     []ToolRound
-	Timestamp                      string
-	Elapsed                        time.Duration
+	EstimatedCost                            *float64
+	CostSource                               string
+	Model, User, Assistant, Thinking, Status string
+	Usage                                    *chat.Usage
+	Attachments                              []Attachment
+	ToolRounds                               []ToolRound
+	Parts                                    []TurnPart `json:"-"`
+	Timestamp                                string
+	Elapsed                                  time.Duration
 }
+
+// TurnPart preserves transcript order for projections that interleave
+// assistant text with tool rounds. It is runtime-only and not persisted.
+type TurnPart struct {
+	Kind  string
+	Text  string
+	Round int
+}
+
+const (
+	TurnPartText  = "text"
+	TurnPartTools = "tools"
+)
 
 // ToolRound preserves the model's tool requests and the corresponding local
 // results for auditing and later session inspection.
@@ -78,6 +94,7 @@ type ToolCallTrace struct {
 type Attachment struct {
 	Name, File, Format  string
 	Width, Height, Size int
+	Data                string `json:"-"`
 }
 
 const defaultName = "未命名"
@@ -105,6 +122,27 @@ func (s Store) New(name, model string) Session {
 	result := Session{ID: hex.EncodeToString(id[:]), Name: name, Model: model}
 	if s.PiDir != "" {
 		manager, err := s.piManager("")
+		result.InitError = err
+		if err == nil {
+			result.Pi, result.ID, result.Cwd = manager, manager.ID(), manager.CWD()
+		}
+	}
+	return result
+}
+
+// NewGeneral creates a workspace-free session (used by WebChat, where no local
+// directory tools are active and inheriting the daemon's cwd would be misleading).
+func (s Store) NewGeneral(name, model string) Session {
+	var id [16]byte
+	rand.Read(id[:])
+	id[6] = (id[6] & 0x0f) | 0x40
+	id[8] = (id[8] & 0x3f) | 0x80
+	if name == "" {
+		name = defaultName
+	}
+	result := Session{ID: hex.EncodeToString(id[:]), Name: name, Model: model}
+	if s.PiDir != "" {
+		manager, err := s.piManagerWithCWD("", "")
 		result.InitError = err
 		if err == nil {
 			result.Pi, result.ID, result.Cwd = manager, manager.ID(), manager.CWD()
@@ -150,7 +188,7 @@ func validateTurn(t Turn) error {
 	if t.Model == "" || !singleLine(t.Model) || t.Timestamp == "" || !singleLine(t.Timestamp) || !statusRE.MatchString(t.Status) {
 		return errors.New("invalid turn model, timestamp, or status")
 	}
-	if !utf8.ValidString(t.User) || !utf8.ValidString(t.Assistant) {
+	if !utf8.ValidString(t.User) || !utf8.ValidString(t.Assistant) || !utf8.ValidString(t.Thinking) {
 		return errors.New("turn text must be valid UTF-8")
 	}
 	if u := t.Usage; u != nil && (u.InputTokens < 0 || u.OutputTokens < 0 || u.TotalTokens < 0 || u.CacheReadTokens < 0 || u.CacheWriteTokens < 0 || u.CacheWrite1hTokens < 0 || u.CacheWrite1hTokens > u.CacheWriteTokens) {
@@ -338,6 +376,56 @@ func (s Store) SaveTurn(session *Session, turn Turn, images []chat.Image) error 
 	if !duplicate || len(session.Turns) == 0 || !sameTurn(session.Turns[len(session.Turns)-1], turn) {
 		session.Turns = append(session.Turns, turn)
 	}
+	return nil
+}
+
+// TruncateTurns trims a legacy session to its first keep turns so web chat can
+// regenerate or edit-and-resend an earlier turn without leaving stale turns.
+func (s Store) TruncateTurns(session *Session, keep int) error {
+	if s.PiDir != "" {
+		return errors.New("Pi sessions branch via Session.Pi")
+	}
+	if err := validateSession(session); err != nil {
+		return err
+	}
+	if keep < 0 {
+		keep = 0
+	}
+	if keep > len(session.Turns) {
+		keep = len(session.Turns)
+	}
+	if !s.Enabled {
+		session.Turns = session.Turns[:keep]
+		return nil
+	}
+	root, err := s.openRoot(true)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	err = withSession(root, session.ID, true, true, func(dir *os.File) error {
+		records, err := readTurns(dir)
+		if err != nil {
+			return err
+		}
+		if keep > len(records) {
+			keep = len(records)
+		}
+		var buf bytes.Buffer
+		for _, rec := range records[:keep] {
+			line, err := encodeTurn(rec)
+			if err != nil {
+				return err
+			}
+			buf.Write(line)
+			buf.WriteByte('\n')
+		}
+		return atomicWrite(dir, "turns.jsonl", buf.Bytes())
+	})
+	if err != nil {
+		return err
+	}
+	session.Turns = session.Turns[:keep]
 	return nil
 }
 

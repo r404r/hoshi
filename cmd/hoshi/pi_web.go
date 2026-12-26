@@ -96,6 +96,7 @@ func listPiWebSessions(root string) []store.Session {
 		if filepath.Dir(rel) != "." || strings.HasPrefix(rel, "nested-") {
 			rel = "nested-" + base64.RawURLEncoding.EncodeToString([]byte(filepath.ToSlash(rel)))
 		}
+		s.Empty = len(s.Turns) == 0
 		s.ID, s.Turns = "pi-"+rel, nil
 		sessions = append(sessions, s)
 		return nil

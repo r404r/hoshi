@@ -34,7 +34,7 @@ type Settings struct {
 	MaxInput, MaxOutput, MaxEdge, MaxBytes                                                                         int
 	Stream, History, SaveImages, Tools, ReadOutside, Eco                                                           bool
 	VimMode, RelativeNumber, ShowScrollbar, Fullscreen                                                             bool
-	WebEnabled, WebPiSessions                                                                                      bool
+	WebEnabled, WebAutostart, WebPiSessions                                                                        bool
 	WebAddr                                                                                                        string
 	ProviderConfigured, MaxOutputConfigured                                                                        bool
 	PiProvider                                                                                                     string
@@ -581,7 +581,7 @@ func parseConfig(raw map[string]any, o Options) (Settings, error) {
 	history := table("history", "enabled", "save_images")
 	images := table("images", "max_edge", "max_bytes")
 	ui := table("ui", "language", "vim_mode", "theme", "fullscreen", "relative_number", "show_scrollbar")
-	web := table("web", "enabled", "address", "pi_sessions")
+	web := table("web", "enabled", "address", "pi_sessions", "autostart")
 	s.Models = make(map[string]ModelInfo)
 	seen := make(map[string]bool)
 	for alias, v := range table("models") {
@@ -632,6 +632,7 @@ func parseConfig(raw map[string]any, o Options) (Settings, error) {
 	themeName := r.text(prefer(o.Theme, fallback(ui, "theme", "")), "ui.theme", false)
 	s.Theme, _ = theme.Canonical(themeName)
 	s.WebEnabled = r.boolean(fallback(web, "enabled", false), "web.enabled")
+	s.WebAutostart = r.boolean(fallback(web, "autostart", false), "web.autostart")
 	s.WebAddr = r.text(fallback(web, "address", "127.0.0.1:8765"), "web.address", true)
 	s.WebPiSessions = r.boolean(fallback(web, "pi_sessions", true), "web.pi_sessions")
 	if !authorityRE.MatchString(s.WebAddr) {

@@ -38,11 +38,6 @@ func HoshiConfigDir() string {
 	return filepath.Join(home, ".config", "hoshi")
 }
 
-// ModelsConfigPath returns Hoshi's Pi-compatible model registry path.
-func ModelsConfigPath() string {
-	return filepath.Join(HoshiConfigDir(), "models.json")
-}
-
 // SessionsRoot is Pi's sessions directory (agentDir/sessions).
 func SessionsRoot(agentDir string) string {
 	if agentDir == "" {

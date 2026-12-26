@@ -3,10 +3,12 @@ package webchat
 import (
 	"errors"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	pisession "github.com/iamcheyan/hoshi/internal/session"
 	"github.com/iamcheyan/hoshi/internal/store"
@@ -66,6 +68,7 @@ func (s *Server) allSessions() ([]store.Session, error) {
 				continue
 			}
 			seen[item.ID] = true
+			item.Empty = len(item.Turns) == 0
 			item.Turns = nil
 			rows = append(rows, item)
 		}
@@ -139,6 +142,54 @@ func (s *Server) findSession(id string, rejectAmbiguous bool) (store.Session, er
 		return found, nil
 	}
 	return store.Session{}, os.ErrNotExist
+}
+
+func (s *Server) deleteExternalPiSession(w http.ResponseWriter, webID string) {
+	if !s.piEnabled() || s.LoadPiSession == nil || !s.History.Enabled {
+		writeError(w, http.StatusNotFound, "Conversation not found")
+		return
+	}
+	piKey := strings.TrimPrefix(webID, "pi-")
+	loaded, err := s.LoadPiSession(piKey)
+	if err != nil || loaded.Pi == nil {
+		writeError(w, http.StatusNotFound, "Conversation not found")
+		return
+	}
+	value, _ := s.locks.LoadOrStore(webID, &sync.Mutex{})
+	lock := value.(*sync.Mutex)
+	if !lock.TryLock() {
+		writeError(w, http.StatusConflict, store.ErrSessionBusy.Error())
+		return
+	}
+	defer lock.Unlock()
+	release, err := s.History.TrySessionTurn(store.Session{Pi: loaded.Pi})
+	if err != nil {
+		if errors.Is(err, store.ErrSessionBusy) {
+			writeError(w, http.StatusConflict, err.Error())
+		} else {
+			writeError(w, http.StatusInternalServerError, "Could not lock conversation")
+		}
+		return
+	}
+	defer release()
+	toDelete := store.Session{ID: loaded.Pi.Header().ID, Pi: loaded.Pi, ListPath: loaded.Pi.Path(), ExternalPi: true}
+	history := s.History
+	history.PiDir = filepath.Dir(loaded.Pi.Path())
+	err = history.DeleteExternalPi(toDelete)
+	var cacheWarning *store.DeleteCacheError
+	if err != nil && !errors.As(err, &cacheWarning) {
+		if errors.Is(err, os.ErrNotExist) {
+			writeError(w, http.StatusNotFound, "Conversation not found")
+		} else {
+			writeError(w, http.StatusInternalServerError, "Could not delete conversation")
+		}
+		return
+	}
+	if cacheWarning != nil {
+		writeJSON(w, map[string]string{"warning": "cleanup_failed"})
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) deleteConversation(id string, locked store.Session) error {

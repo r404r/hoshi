@@ -20,7 +20,7 @@ func (s *Server) loadOrganizationLocked() {
 	if s.organization.Pinned != nil {
 		return
 	}
-	s.organization = sessionOrganization{Pinned: map[string]bool{}, Folders: map[string]string{}}
+	s.organization = sessionOrganization{Pinned: map[string]bool{}, Folders: map[string]string{}, Prompts: map[string]string{}, PromptLabels: map[string]string{}, Harness: map[string]string{}, Workspaces: map[string]string{}}
 	data, err := os.ReadFile(filepath.Join(s.History.Root, "webchat-organization.json"))
 	if err != nil || len(data) > 1<<20 {
 		return
@@ -35,11 +35,31 @@ func (s *Server) loadOrganizationLocked() {
 	if saved.Folders == nil {
 		saved.Folders = map[string]string{}
 	}
+	if saved.Prompts == nil {
+		saved.Prompts = map[string]string{}
+	}
+	if saved.PromptLabels == nil {
+		saved.PromptLabels = map[string]string{}
+	}
+	if saved.Harness == nil {
+		saved.Harness = map[string]string{}
+	}
+	if saved.Workspaces == nil {
+		saved.Workspaces = map[string]string{}
+	}
 	s.organization = saved
 }
 
 func cloneOrganization(o sessionOrganization) sessionOrganization {
-	return sessionOrganization{Pinned: maps.Clone(o.Pinned), Folders: maps.Clone(o.Folders), Groups: append([]string{}, o.Groups...)}
+	return sessionOrganization{
+		Pinned:       maps.Clone(o.Pinned),
+		Folders:      maps.Clone(o.Folders),
+		Groups:       append([]string{}, o.Groups...),
+		Prompts:      maps.Clone(o.Prompts),
+		PromptLabels: maps.Clone(o.PromptLabels),
+		Harness:      maps.Clone(o.Harness),
+		Workspaces:   maps.Clone(o.Workspaces),
+	}
 }
 
 func (s *Server) updateOrganization(update func(*sessionOrganization)) error {

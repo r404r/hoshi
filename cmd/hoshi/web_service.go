@@ -21,7 +21,7 @@ import (
 	"github.com/iamcheyan/hoshi/internal/webchat"
 )
 
-func startWebService(cfg store.Settings, history store.Store, backend chat.Backend, model, lang string, addr string) (*http.Server, net.Listener, error) {
+func startWebService(cfg store.Settings, history store.Store, backend chat.Backend, model, lang string, addr string, restart func() error, updateAutostart func(bool) error, autostart bool) (*http.Server, net.Listener, error) {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil || !strings.EqualFold(host, "localhost") && (net.ParseIP(host) == nil || !net.ParseIP(host).IsLoopback()) {
 		return nil, nil, errors.New("web chat must bind to localhost or a loopback IP address")
@@ -31,8 +31,12 @@ func startWebService(cfg store.Settings, history store.Store, backend chat.Backe
 	cwd, _ := os.Getwd()
 	piRoots := piSessionRoots(cwd)
 	prefs := store.Store{Root: cfg.StateDir, Enabled: history.Enabled}
+	runtimePrefs, _ := prefs.RuntimePreferences()
+	flashMode := runtimePrefs.WebFlashMode != nil && *runtimePrefs.WebFlashMode
 	provider := piProviderForSettings(cfg)
-	server := &http.Server{Addr: addr, Handler: (&webchat.Server{Provider: provider, API: piProviderAPI(provider), PiRunSettings: cfg.PiRun, ASR: voice, TTS: voice, History: history, Backend: backend, LocalModelBackend: localModel, ListLocalModels: localModel.ListModels, ListPiSessions: func() []store.Session {
+	modelMgr := newWebModelManager(cfg, prefs, backend, model, localModel)
+	toolRuntime := newWebToolRuntime(cfg)
+	server := &http.Server{Addr: addr, Handler: (&webchat.Server{Provider: provider, API: piProviderAPI(provider), PiRunSettings: cfg.PiRun, ASR: voice, TTS: voice, History: history, Backend: backend, LocalModelBackend: localModel, ListLocalModels: localModel.ListModels, ListCatalog: modelMgr.ListCatalog, ResolveModel: modelMgr.ResolveModel, ToggleFavoriteModel: modelMgr.ToggleFavorite, EnsureLocalModel: modelMgr.EnsureLocalModel, PrepareTools: toolRuntime.PrepareTools, ListSkills: toolRuntime.ListSkills, ExpandSkill: toolRuntime.ExpandSkill, ToolsStatus: toolRuntime.ToolsStatus, UpdateToolsConfig: toolRuntime.UpdateToolsConfig, ListPiSessions: func() []store.Session {
 		var sessions []store.Session
 		for _, root := range piRoots {
 			sessions = append(sessions, listPiWebSessions(root)...)
@@ -56,7 +60,12 @@ func startWebService(cfg store.Settings, history store.Store, backend chat.Backe
 			return *p.WebPiSessions, nil
 		}
 		return cfg.WebPiSessions, nil
-	}, PiSessionsEnabled: cfg.WebPiSessions, WebAddress: addr, WebEnabled: cfg.WebEnabled, Model: model, ModelContextWindow: func(id string) int { return configuredContextWindow(cfg, id) }, Language: lang, System: appendSystemInstruction(cfg.System, styleInstruction(cfg.Style)), Thinking: cfg.Thinking, MaxOutput: cfg.MaxOutput, MaxEdge: cfg.MaxEdge, MaxBytes: cfg.MaxBytes}).Handler(), ReadHeaderTimeout: 5 * time.Second}
+	}, UpdateThinking: func(mode chat.Thinking) error {
+		return prefs.UpdateRuntimePreferences(func(p *store.RuntimePreferences) error { p.Thinking = string(mode); return nil })
+	}, UpdateFlashMode: func(enabled bool) error {
+		return prefs.UpdateRuntimePreferences(func(p *store.RuntimePreferences) error { p.WebFlashMode = &enabled; return nil })
+	}, RestartWebService: restart, UpdateWebAutostart: updateAutostart, PiSessionsEnabled: cfg.WebPiSessions, WebAddress: addr, WebEnabled: cfg.WebEnabled, WebAutostart: autostart, Model: model, ModelContextWindow: func(id string) int { return configuredContextWindow(cfg, id) }, Language: lang, System: appendSystemInstruction(cfg.System, styleInstruction(cfg.Style)), Thinking: cfg.Thinking, FlashMode: flashMode, MaxOutput: cfg.MaxOutput, MaxEdge: cfg.MaxEdge, MaxBytes: cfg.MaxBytes}).Handler(), ReadHeaderTimeout: 5 * time.Second}
+	server.RegisterOnShutdown(toolRuntime.Close)
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, nil, err
@@ -114,7 +123,7 @@ func webServiceRunning(cfg store.Settings) bool {
 	if err != nil || state.PID < 1 {
 		return false
 	}
-	return isOwnedWebService(state)
+	return isWebServiceProcess(state)
 }
 
 func webServiceExecutable() string {
@@ -182,7 +191,7 @@ func stopDetachedWebService(cfg store.Settings) error {
 	if err != nil {
 		return err
 	}
-	if !isOwnedWebService(state) {
+	if !isWebServiceProcess(state) {
 		return errors.New("cannot verify web service process identity; refusing to signal PID")
 	}
 	process, err := os.FindProcess(state.PID)

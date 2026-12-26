@@ -8,7 +8,8 @@ Copy [settings.example.json](../settings.example.json) to either Pi settings loc
 
 | Pi field | Hoshi behavior |
 | --- | --- |
-| `hoshi.defaultProvider`, `hoshi.defaultModel` in `~/.config/hoshi/models.json` | Select a provider and model from Hoshi's Pi-compatible model registry. Model definitions, defaults, endpoints, context sizes, and provider credentials belong in `models.json`; reference environment variables for credentials. |
+| `hoshi.defaultProvider`, `hoshi.defaultModel` in `models.json` | Select a provider and model from Hoshi's Pi-compatible model registry. Model definitions, defaults, endpoints, context sizes, and provider credentials belong in `models.json`; reference environment variables for credentials. |
+| `hoshi.configSource` | Choose the model registry used by Hoshi: `pi` reads `~/.pi/agent/models.json`; `hoshi` reads `~/.config/hoshi/models.json`. The Settings menu can switch this choice and creates the selected file when it is missing. |
 | `defaultThinkingLevel`, `modelThinkingLevels` | Map Pi thinking levels to Hoshi's supported on/off/auto modes. Provider-specific thinking controls can differ. |
 | `steeringMode`, `followUpMode`, legacy `queueMode` | Set busy-time message queue behavior. |
 | `defaultTools` | When explicitly set, selects Pi-named tools. `bash` maps to Hoshi's shell implementation. `+name` and `-name` entries merge with the inherited selection. With no explicit field, Hoshi keeps its own default read-only tools. A Pi tool list never changes Hoshi's harness mode. Writes and shell are available only when the user separately selects Hoshi's `full` harness. Shell commands then run like Pi's built-in bash tool; writes outside the workspace still require Hoshi's approval. |
@@ -29,6 +30,7 @@ Put Hoshi settings under the top-level `hoshi` object. Their nested names use th
 ```json
 {
   "hoshi": {
+    "configSource": "pi",
     "chat": {
       "systemPrompt": "Follow the repository conventions.",
       "readOutside": false,

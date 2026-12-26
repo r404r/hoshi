@@ -67,7 +67,7 @@ func fullToolHandlerWithLimits(ctx context.Context, call chat.ToolCall, approve 
 		if err != nil {
 			return editResult{Status: "invalid_arguments", Message: err.Error()}.output()
 		}
-		path, err := fullToolPath(obj)
+		path, err := fullToolPathContext(ctx, obj)
 		if err != nil {
 			return editResult{Status: "invalid_arguments", Message: err.Error()}.output()
 		}
@@ -93,7 +93,7 @@ func fullToolHandlerWithLimits(ctx context.Context, call chat.ToolCall, approve 
 		if err != nil {
 			return chat.ToolOutput{}, err
 		}
-		path, err := fullToolPath(obj)
+		path, err := fullToolPathContext(ctx, obj)
 		if err != nil {
 			return chat.ToolOutput{}, err
 		}
@@ -160,6 +160,10 @@ func fullToolString(obj map[string]json.RawMessage, key string) (string, error) 
 }
 
 func fullToolPath(obj map[string]json.RawMessage) (string, error) {
+	return fullToolPathContext(context.Background(), obj)
+}
+
+func fullToolPathContext(ctx context.Context, obj map[string]json.RawMessage) (string, error) {
 	path, err := fullToolString(obj, "path")
 	if err != nil {
 		return "", err
@@ -167,7 +171,7 @@ func fullToolPath(obj map[string]json.RawMessage) (string, error) {
 	if strings.TrimSpace(path) == "" || strings.ContainsRune(path, 0) {
 		return "", errors.New("path must be non-empty and contain no NUL bytes")
 	}
-	return filepath.Abs(expandPath(path))
+	return resolveToolAbs(ctx, path)
 }
 
 // Serialize mutations, including calls through different symlink aliases. Keep
@@ -179,7 +183,7 @@ func runWriteTool(ctx context.Context, raw string) (chat.ToolOutput, error) {
 	if err != nil {
 		return chat.ToolOutput{}, err
 	}
-	path, err := fullToolPath(obj)
+	path, err := fullToolPathContext(ctx, obj)
 	if err != nil {
 		return chat.ToolOutput{}, err
 	}
@@ -507,6 +511,9 @@ func runShellToolWithOutputLimits(ctx context.Context, raw string, update func(s
 		shell, argv = "cmd", []string{"/C", command}
 	}
 	cmd := exec.CommandContext(ctx, shell, argv...)
+	if dir, err := toolWorkDir(ctx); err == nil && dir != "" {
+		cmd.Dir = dir
+	}
 	configureShellCommand(cmd)
 	cmd.WaitDelay = time.Second
 	file, err := os.CreateTemp("", "hoshi-shell-*.log")

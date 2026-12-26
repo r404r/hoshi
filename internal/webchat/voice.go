@@ -33,17 +33,223 @@ type voiceExchange struct {
 	Content string `json:"content"`
 }
 
-func (s *Server) voiceModeAvailable() bool { return s.ASR != nil && s.TTS != nil }
+type voiceReadiness interface {
+	Ready() bool
+}
+
+type voiceStatusProvider interface {
+	Status() VoiceStatus
+}
+
+type voiceInstaller interface {
+	Setup(context.Context, func(step, detail string)) error
+}
+
+type voiceTargetInstaller interface {
+	SetupTarget(context.Context, string, func(step, detail string)) error
+}
+
+type languageSpeechToText interface {
+	TranscribeLang(context.Context, []byte, string, string) (string, error)
+}
+
+type voiceConfigStore interface {
+	UpdateConfig(VoiceConfig) (VoiceConfig, error)
+}
+
+type detailedTextToSpeech interface {
+	SpeakLangDetailed(context.Context, string, string) ([]byte, string, string, error)
+}
+
+type languageTextToSpeech interface {
+	SpeakLang(context.Context, string, string) ([]byte, string, error)
+}
+
+func (s *Server) voiceModeAvailable() bool {
+	if s.ASR == nil || s.TTS == nil {
+		return false
+	}
+	if checker, ok := s.ASR.(voiceReadiness); ok && !checker.Ready() {
+		return false
+	}
+	if checker, ok := s.TTS.(voiceReadiness); ok && !checker.Ready() {
+		return false
+	}
+	return true
+}
+
+func (s *Server) voiceStatusSnapshot() VoiceStatus {
+	if provider, ok := s.ASR.(voiceStatusProvider); ok {
+		return provider.Status()
+	}
+	if provider, ok := s.TTS.(voiceStatusProvider); ok {
+		return provider.Status()
+	}
+	ready := s.voiceModeAvailable()
+	return VoiceStatus{
+		Ready:    ready,
+		ASRReady: s.ASR != nil && ready,
+		TTSReady: s.TTS != nil && ready,
+	}
+}
+
+func (s *Server) voiceStatus(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, s.voiceStatusSnapshot())
+}
+
+func (s *Server) voiceUpdateConfig(w http.ResponseWriter, r *http.Request) {
+	cfgStore, ok := s.ASR.(voiceConfigStore)
+	if !ok {
+		cfgStore, ok = s.TTS.(voiceConfigStore)
+	}
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "Voice configuration is unavailable")
+		return
+	}
+	var req VoiceConfig
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&req) != nil {
+		writeError(w, http.StatusBadRequest, "Invalid voice configuration")
+		return
+	}
+	if _, err := cfgStore.UpdateConfig(req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, s.voiceStatusSnapshot())
+}
+
+func (s *Server) transcribeAudio(ctx context.Context, audio []byte, mime, lang string) (string, error) {
+	if langASR, ok := s.ASR.(languageSpeechToText); ok {
+		return langASR.TranscribeLang(ctx, audio, mime, lang)
+	}
+	return s.ASR.Transcribe(ctx, audio, mime)
+}
+
+func (s *Server) voiceSetup(w http.ResponseWriter, r *http.Request) {
+	installer, ok := s.ASR.(voiceInstaller)
+	if !ok {
+		installer, ok = s.TTS.(voiceInstaller)
+	}
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "Voice installer is unavailable")
+		return
+	}
+	target := strings.TrimSpace(r.URL.Query().Get("target"))
+	if target == "" {
+		target = "whisper"
+	}
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache, no-transform")
+	w.Header().Set("X-Accel-Buffering", "no")
+	flusher, canFlush := w.(http.Flusher)
+	if !canFlush {
+		writeError(w, http.StatusInternalServerError, "Streaming is unavailable")
+		return
+	}
+	sendEvent := func(event string, payload any) {
+		data, _ := json.Marshal(payload)
+		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, data)
+		flusher.Flush()
+	}
+	sendEvent("progress", map[string]string{"step": "start", "detail": "Starting setup (" + target + ")…"})
+	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Minute)
+	defer cancel()
+	var err error
+	if targeted, hasTarget := installer.(voiceTargetInstaller); hasTarget {
+		err = targeted.SetupTarget(ctx, target, func(step, detail string) {
+			snap := s.voiceStatusSnapshot()
+			sendEvent("progress", map[string]any{"step": step, "detail": detail, "progress": snap.InstallProgress})
+		})
+	} else {
+		err = installer.Setup(ctx, func(step, detail string) {
+			snap := s.voiceStatusSnapshot()
+			sendEvent("progress", map[string]any{"step": step, "detail": detail, "progress": snap.InstallProgress})
+		})
+	}
+	if err != nil {
+		sendEvent("error", map[string]any{"error": err.Error(), "status": s.voiceStatusSnapshot()})
+		return
+	}
+	sendEvent("done", map[string]any{"status": s.voiceStatusSnapshot()})
+}
+
+func (s *Server) voicePreview(w http.ResponseWriter, r *http.Request) {
+	if s.TTS == nil {
+		writeError(w, http.StatusNotImplemented, "TTS engine is unavailable")
+		return
+	}
+	var req struct {
+		Lang string `json:"lang"`
+		Text string `json:"text"`
+	}
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req)
+	lang := req.Lang
+	if lang == "" {
+		lang = "ja"
+	}
+	text := strings.TrimSpace(req.Text)
+	if text == "" {
+		switch strings.ToLower(lang) {
+		case "zh", "zh-cn":
+			text = "你好！这是本地离线神经网络语音的试听效果，听起来是不是更自然了呢？"
+		case "en", "en-us":
+			text = "Hi there! This is a preview of your local offline neural voice."
+		default:
+			text = "こんにちは！ローカル音声のテストです。今日も一緒に日本語を練習しましょう。"
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+	defer cancel()
+	var data []byte
+	var mediaType, usedEngine string
+	var err error
+	if detailed, ok := s.TTS.(detailedTextToSpeech); ok {
+		data, mediaType, usedEngine, err = detailed.SpeakLangDetailed(ctx, text, lang)
+	} else {
+		data, mediaType, err = s.speakText(ctx, text, lang)
+	}
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if usedEngine != "" {
+		w.Header().Set("X-Hoshi-TTS-Engine", usedEngine)
+	}
+	writeAudio(w, data, mediaType)
+}
+
+func (s *Server) speakText(ctx context.Context, text, lang string) ([]byte, string, error) {
+	if langTTS, ok := s.TTS.(languageTextToSpeech); ok {
+		return langTTS.SpeakLang(ctx, text, lang)
+	}
+	return s.TTS.Speak(ctx, text)
+}
+
+func voiceGreetingText(lang string) string {
+	switch strings.ToLower(strings.TrimSpace(lang)) {
+	case "en", "en-us":
+		return "Hi, I'm here. What would you like to talk about?"
+	case "ja", "ja-jp":
+		return "こんにちは。何かお手伝いできることはありますか？"
+	default:
+		return "你好，我在。今天想聊些什么？"
+	}
+}
 
 func (s *Server) voiceGreeting(w http.ResponseWriter, r *http.Request) {
 	if !s.voiceModeAvailable() {
 		writeError(w, http.StatusNotImplemented, "本机语音识别/合成服务尚未配置")
 		return
 	}
-	const greeting = "你好，我在。今天想聊些什么？"
+	lang := r.URL.Query().Get("lang")
+	if lang == "" {
+		lang = s.Language
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
-	data, mediaType, err := s.TTS.Speak(ctx, greeting)
+	data, mediaType, err := s.speakText(ctx, voiceGreetingText(lang), lang)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "语音开场生成失败")
 		return
@@ -93,7 +299,11 @@ func (s *Server) voiceTurn(w http.ResponseWriter, r *http.Request) {
 	defer unlock()
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 	defer cancel()
-	transcript, err := s.ASR.Transcribe(ctx, audioData, mime)
+	lang := r.FormValue("lang")
+	if lang == "" {
+		lang = s.Language
+	}
+	transcript, err := s.transcribeAudio(ctx, audioData, mime, lang)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "本地语音识别失败")
 		return
@@ -160,7 +370,7 @@ func (s *Server) voiceTurn(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	speech, mediaType, err := s.TTS.Speak(ctx, result.Text)
+	speech, mediaType, err := s.speakText(ctx, result.Text, lang)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "回复语音合成失败")
 		return

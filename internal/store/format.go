@@ -55,6 +55,7 @@ type diskTurn struct {
 	Model         string          `json:"model_id"`
 	User          *string         `json:"user"`
 	Assistant     *string         `json:"assistant"`
+	Thinking      string          `json:"thinking,omitempty"`
 	Status        string          `json:"status"`
 	Timestamp     string          `json:"timestamp"`
 	Saved         string          `json:"saved_at"`
@@ -130,7 +131,7 @@ func decodeTurn(data []byte) (Turn, error) {
 	if err := decodeJSON(data, &record); err != nil || record.User == nil || record.Assistant == nil || record.Saved == "" {
 		return Turn{}, bad
 	}
-	t := Turn{EstimatedCost: record.EstimatedCost, CostSource: record.CostSource, Model: record.Model, User: *record.User, Assistant: *record.Assistant, Status: record.Status, Timestamp: record.Timestamp, ToolRounds: record.ToolRounds, Elapsed: time.Duration(record.ElapsedNS)}
+	t := Turn{EstimatedCost: record.EstimatedCost, CostSource: record.CostSource, Model: record.Model, User: *record.User, Assistant: *record.Assistant, Thinking: record.Thinking, Status: record.Status, Timestamp: record.Timestamp, ToolRounds: record.ToolRounds, Elapsed: time.Duration(record.ElapsedNS)}
 	if u := record.Usage; u != nil {
 		if u.Input == nil || u.Output == nil || u.Total == nil {
 			return Turn{}, bad
@@ -188,7 +189,7 @@ func encodeTurn(t Turn) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := diskTurn{EstimatedCost: t.EstimatedCost, CostSource: t.CostSource, Model: t.Model, User: &t.User, Assistant: &t.Assistant, Status: t.Status, Timestamp: t.Timestamp, Saved: now(), Attachments: b, ToolRounds: t.ToolRounds, ElapsedNS: int64(t.Elapsed)}
+	r := diskTurn{EstimatedCost: t.EstimatedCost, CostSource: t.CostSource, Model: t.Model, User: &t.User, Assistant: &t.Assistant, Thinking: t.Thinking, Status: t.Status, Timestamp: t.Timestamp, Saved: now(), Attachments: b, ToolRounds: t.ToolRounds, ElapsedNS: int64(t.Elapsed)}
 	if u := t.Usage; u != nil {
 		r.Usage = &diskUsage{Input: &u.InputTokens, Output: &u.OutputTokens, Total: &u.TotalTokens}
 		if u.CacheReadTokens != 0 {

@@ -55,6 +55,10 @@ func (u Usage) ContextTokens() int {
 // Pair is a complete user/assistant turn. History is ordered oldest first.
 type Pair struct{ User, Assistant string }
 
+// InterruptedAssistantContext keeps a user prompt in the next request when
+// generation stopped before the model produced visible assistant text.
+const InterruptedAssistantContext = "[The previous response was interrupted before a visible answer was produced.]"
+
 type ToolDefinition struct {
 	Name, Description string
 	Sequential        bool
@@ -108,6 +112,7 @@ type Request struct {
 	History             []Pair
 	Context             []pimsg.Message
 	Provider, API       string
+	SessionID           string
 	OnMessage           func(pimsg.Message) error
 	// ProjectContext returns committed messages, including the current prompt.
 	ProjectContext  func() []pimsg.Message
@@ -140,10 +145,10 @@ type Request struct {
 	InitialSteering  []Prompt
 	OnAssistantStart func()
 	// OnThinking receives provider-exposed reasoning separately from answer text.
-	OnThinking   func(string)
-	OnToolCall   func(ToolCall)
-	OnToolResult func(ToolCall, time.Duration, ToolOutput, error)
-	OnToolUpdate func(ToolCall, ToolOutput)
+	OnThinking    func(string)
+	OnToolCall    func(ToolCall)
+	OnToolResult  func(ToolCall, time.Duration, ToolOutput, error)
+	OnToolUpdate  func(ToolCall, ToolOutput)
 	ToolTurns     []ToolTurn
 	MaxOutput     int
 	MaxToolRounds int

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/iamcheyan/hoshi/internal/chat"
+	pisession "github.com/iamcheyan/hoshi/internal/session"
 	"github.com/iamcheyan/hoshi/internal/store"
 	"github.com/iamcheyan/hoshi/internal/terminal"
 	"github.com/iamcheyan/hoshi/internal/theme"
@@ -30,6 +31,40 @@ func (a *app) tabBarModeLabel() string {
 	}
 }
 
+func (a *app) modelConfigSourceLabel() string {
+	switch pisession.ModelsConfigSource() {
+	case pisession.ModelsSourcePi:
+		return "Pi agent"
+	default:
+		return "Hoshi"
+	}
+}
+
+func (a *app) rememberedSettingInitial(command string, values []string, fallback int) int {
+	prefs, err := a.prefs.RuntimePreferences()
+	if err != nil {
+		return fallback
+	}
+	if index := slices.Index(values, prefs.LastSettingChoices[command]); index >= 0 {
+		return index
+	}
+	return fallback
+}
+
+func (a *app) rememberSettingChoice(command, value string) {
+	_, _, values, _ := a.settingOptions(command)
+	if !slices.Contains(values, value) {
+		return
+	}
+	a.problem(a.prefs.UpdateRuntimePreferences(func(p *store.RuntimePreferences) error {
+		if p.LastSettingChoices == nil {
+			p.LastSettingChoices = make(map[string]string)
+		}
+		p.LastSettingChoices[command] = value
+		return nil
+	}))
+}
+
 // settingsChoices stores the command to run in each choice's Search field.
 func (a *app) settingsChoices() []terminal.Choice {
 	model := a.effectiveModel()
@@ -46,6 +81,7 @@ func (a *app) settingsChoices() []terminal.Choice {
 		{Search: "/thinking", Label: a.tr("推理模式", "Thinking", "推論モード"), Right: string(thinking)},
 		{Search: "/harness", Label: a.tr("工具权限", "Tool permissions", "ツール権限"), Right: a.harnessMode()},
 		{Search: "/style", Label: a.tr("回答风格", "Response style", "回答スタイル"), Right: a.styleLabel(a.cfg.Style)},
+		{Search: "/config-source", Label: a.tr("模型配置来源", "Model configuration source", "モデル設定のソース"), Right: a.modelConfigSourceLabel()},
 		{Search: "/web", Label: a.tr("本地网页聊天", "Local web chat", "ローカル Web チャット"), Right: a.onOff(webServiceRunning(a.cfg))},
 		{Search: "/config", Label: a.tr("查看配置", "View configuration", "設定内容を表示")},
 	}
@@ -110,6 +146,14 @@ func (a *app) settingOptions(command string) (title string, labels, values []str
 			"full · " + a.tr("完整工具权限", "Full tool access", "すべてのツール権限"),
 		}
 		initial = slices.Index(values, current)
+	case "/config-source":
+		title = a.tr("模型配置来源", "Model configuration source", "モデル設定のソース")
+		values = []string{pisession.ModelsSourcePi, pisession.ModelsSourceHoshi}
+		labels = []string{
+			a.tr("Pi agent · 使用 ~/.pi/agent/models.json", "Pi agent · use ~/.pi/agent/models.json", "Pi agent · ~/.pi/agent/models.json を使用"),
+			a.tr("Hoshi · 使用 ~/.config/hoshi/models.json", "Hoshi · use ~/.config/hoshi/models.json", "Hoshi · ~/.config/hoshi/models.json を使用"),
+		}
+		initial = slices.Index(values, pisession.ModelsConfigSource())
 	case "/web":
 		title = a.webServiceStatus()
 		values = []string{"start", "stop", "restart", "status"}
@@ -142,6 +186,9 @@ func (a *app) settingOptions(command string) (title string, labels, values []str
 			labels[i] = fmt.Sprintf("%s · %s", name, a.themeLabel(name))
 		}
 		initial = slices.Index(values, current)
+	}
+	if len(values) > 0 {
+		initial = a.rememberedSettingInitial(command, values, initial)
 	}
 	return title, labels, values, initial
 }

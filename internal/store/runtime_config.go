@@ -81,6 +81,9 @@ func applyRuntimePreferences(raw map[string]any, p RuntimePreferences) {
 	if p.WebEnabled != nil {
 		set("web", "enabled", *p.WebEnabled)
 	}
+	if p.WebAutostart != nil {
+		set("web", "autostart", *p.WebAutostart)
+	}
 	if p.WebAddr != "" {
 		set("web", "address", p.WebAddr)
 	}

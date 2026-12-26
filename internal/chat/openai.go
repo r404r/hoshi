@@ -43,13 +43,15 @@ var (
 )
 
 type OpenAI struct {
-	endpoint    *url.URL
-	client      *http.Client
-	stream      bool
-	apiKey      string
-	anthropic   bool
-	piMaxTokens int
-	piHeaders   map[string]string
+	endpoint              *url.URL
+	client                *http.Client
+	stream                bool
+	apiKey                string
+	anthropic             bool
+	piMaxTokens           int
+	piHeaders             map[string]string
+	piSessionAffinity     bool
+	piSessionAffinityForm string
 }
 
 // NewOpenAI uses an explicit endpoint and its registered environment credential.
@@ -389,7 +391,7 @@ func (b *OpenAI) sendOnce(ctx context.Context, req Request, onText func(string))
 	if _, registered := ProviderForEndpoint(b.endpoint.String()); registered && !b.LocalOllama() && req.Thinking == ThinkingOff {
 		payload.ReasoningEffort = ""
 	}
-	response, err := b.postCompletion(ctx, payload)
+	response, err := b.postCompletion(ctx, payload, req.SessionID)
 	if err != nil {
 		return fail(err)
 	}
@@ -431,7 +433,7 @@ func (b *OpenAI) sendOnce(ctx context.Context, req Request, onText func(string))
 			break
 		}
 		response.Body.Close()
-		response, err = b.postCompletion(ctx, payload)
+		response, err = b.postCompletion(ctx, payload, req.SessionID)
 		if err != nil {
 			return fail(err)
 		}
@@ -521,7 +523,7 @@ func (b *OpenAI) sendOnce(ctx context.Context, req Request, onText func(string))
 	}
 }
 
-func (b *OpenAI) postCompletion(ctx context.Context, payload oaPayload) (*http.Response, error) {
+func (b *OpenAI) postCompletion(ctx context.Context, payload oaPayload, sessionID string) (*http.Response, error) {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return nil, errOANetwork
@@ -539,6 +541,16 @@ func (b *OpenAI) postCompletion(ctx context.Context, payload oaPayload) (*http.R
 	request.Header.Set("Accept", accept)
 	for k, v := range b.piHeaders {
 		request.Header.Set(k, v)
+	}
+	if b.piSessionAffinity && sessionID != "" {
+		switch b.piSessionAffinityForm {
+		case "openrouter":
+			request.Header.Set("x-session-id", sessionID)
+		default:
+			request.Header.Set("session_id", sessionID)
+			request.Header.Set("x-client-request-id", sessionID)
+			request.Header.Set("x-session-affinity", sessionID)
+		}
 	}
 	if b.apiKey != "" {
 		request.Header.Set("Authorization", "Bearer "+b.apiKey)

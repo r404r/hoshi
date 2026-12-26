@@ -67,6 +67,7 @@ func (a *app) commandCatalog(tabs, skills bool) []slashCommand {
 		{"/show", a.tr("查看对话内容", "Show conversation", "会話の内容を表示"), nil},
 		{"/tokens", a.tr("查看 Token 用量", "Show token usage", "トークン使用量を表示"), nil},
 		{"/config", a.tr("查看当前配置", "Show configuration", "現在の設定を表示"), nil},
+		{"/config-source", a.tr("选择模型配置来源", "Choose model configuration source", "モデル設定のソースを選択"), []string{"pi", "hoshi"}},
 		{"/image", a.tr("管理图片", "Manage images", "画像を管理"), []string{"paste", "list", "drop", "reuse"}},
 		{"/editor", a.tr("外部编辑器编写长消息", "Edit a long message externally", "外部エディターで編集"), nil},
 		{"/rename", a.tr("重命名会话", "Rename a session", "会話の名前を変更"), nil},

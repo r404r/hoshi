@@ -218,7 +218,7 @@ func TestPreviewRepaintKeepsPhysicalRowsAndClearsToOrigin(t *testing.T) {
 	}
 }
 
-func TestInterruptDraftDependsOnVisibleAnswer(t *testing.T) {
+func TestInterruptClearsDraftAfterPersistingInterruptedTurn(t *testing.T) {
 	for _, markdown := range []bool{false, true} {
 		for _, chunk := range []string{"", " \n", "Partial reply"} {
 			var out bytes.Buffer
@@ -234,7 +234,7 @@ func TestInterruptDraftDependsOnVisibleAnswer(t *testing.T) {
 			})
 			a.dispatch([]terminal.Part{{Text: "test prompt"}})
 			shown := strings.TrimSpace(chunk) != ""
-			if (len(a.draft) == 0) != shown || a.session.Turns[0].Status != "interrupted" {
+			if len(a.draft) != 0 || a.session.Turns[0].Status != "interrupted" {
 				t.Fatalf("markdown=%t chunk=%q draft=%+v turns=%+v", markdown, chunk, a.draft, a.session.Turns)
 			}
 			if shown && (a.session.Turns[0].Assistant != chunk || !strings.Contains(ansi.Strip(out.String()), "✦") || !strings.Contains(out.String(), chunk)) {

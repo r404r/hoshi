@@ -205,7 +205,7 @@ func TestDeleteReportsLegacyCleanupFailure(t *testing.T) {
 }
 
 func TestDeleteBrowser(t *testing.T) {
-	chrome, err := exec.LookPath("google-chrome")
+	chrome, err := findChrome()
 	if err != nil {
 		t.Skip("Chrome unavailable")
 	}
@@ -213,10 +213,11 @@ func TestDeleteBrowser(t *testing.T) {
 (async()=>{try{
  const realFetch=window.fetch;window.fetch=async(...args)=>{const response=await realFetch(...args);if(args[1]?.method==='DELETE'&&response.status===204)return new Response(JSON.stringify({warning:'cleanup_failed'}),{status:200,headers:{'Content-Type':'application/json'}});return response};
  const wait=async f=>{for(let i=0;i<300;i++){if(f())return;await new Promise(r=>setTimeout(r,20))}throw Error('timeout')};
- await wait(()=>document.querySelector('.session-delete'));
- document.querySelector('.session-delete').click(); await wait(()=>document.querySelector('.dialog-box'));
- document.querySelector('.dialog-actions button').click(); if(!document.querySelector('.session-delete'))throw Error('cancel removed session');
- document.querySelector('.session-delete').click(); await wait(()=>document.querySelector('.dialog-box'));
+ const openDelete=()=>{document.querySelector('.session-menu-trigger').click();document.querySelector('.floating-menu button.menu-danger').click()};
+ await wait(()=>document.querySelector('.session-menu-trigger'));
+ openDelete(); await wait(()=>document.querySelector('.dialog-box'));
+ document.querySelector('.dialog-actions button').click(); if(!document.querySelector('.session-menu-trigger'))throw Error('cancel removed session');
+ openDelete(); await wait(()=>document.querySelector('.dialog-box'));
  document.querySelector('.dialog-actions button[type=submit]').click();
  await wait(()=>!document.querySelector('#list').textContent.includes('Browser delete target') && !document.querySelector('#title').textContent.includes('Browser delete target'));
  await wait(()=>document.querySelector('#error').textContent.includes('some files could not be cleaned up'));
