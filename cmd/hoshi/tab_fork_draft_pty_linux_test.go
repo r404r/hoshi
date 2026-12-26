@@ -126,6 +126,9 @@ func TestForkDraftTabsPTY(t *testing.T) {
 	}
 
 	p.start()
+	// Give the host time to reap all fork children before TempDir cleanup.
+	// The earlier kill-server cleanup remains a fallback on failure.
+	t.Cleanup(p.stop)
 	submit("parent-checkpoint-one")
 	awaitPrompt("parent-checkpoint-one", false)
 	p.keys("M-f")
@@ -215,7 +218,19 @@ func TestForkDraftTabsPTY(t *testing.T) {
 	submit("historical-fork-first-prompt")
 	awaitHandoff("historical-goal", "after-historical-selection")
 	awaitPrompt("historical-fork-first-prompt", true)
-	p.waitText("fixture-fork-reply")
+	// The final text delta can precede DONE. Wait for the empty composer,
+	// not the prompt marker in the transcript, before typing the task once.
+	p.waitScreen("historical fork ready for command", func(screen string) bool {
+		if !strings.Contains(screen, "fixture-fork-reply") {
+			return false
+		}
+		for _, line := range strings.Split(screen, "\n") {
+			if strings.TrimSpace(line) == "›" {
+				return true
+			}
+		}
+		return false
+	})
 	assertGit(3)
 
 	const task = `--help @missing "keep these quotes"`

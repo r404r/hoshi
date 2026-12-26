@@ -151,7 +151,7 @@ func (p *draftTabPTY) sessionPaths() []string {
 	return paths
 }
 
-func (p *draftTabPTY) restart() {
+func (p *draftTabPTY) stop() {
 	p.t.Helper()
 	p.keys("M-q")
 	for deadline := time.Now().Add(8 * time.Second); ; time.Sleep(40 * time.Millisecond) {
@@ -162,6 +162,11 @@ func (p *draftTabPTY) restart() {
 			p.t.Fatal("isolated host failed to exit")
 		}
 	}
+}
+
+func (p *draftTabPTY) restart() {
+	p.t.Helper()
+	p.stop()
 	p.start()
 }
 
