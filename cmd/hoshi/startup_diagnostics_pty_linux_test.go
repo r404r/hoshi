@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -28,13 +29,15 @@ func diagnosticBase(p *draftTabPTY) string {
 
 func diagnosticRun(p *draftTabPTY, exit string, markers ...string) string {
 	p.t.Helper()
-	screen := p.waitText("PTY-EXIT=" + exit)
+	p.waitText("PTY-EXIT=" + exit)
+	// Join only soft wraps; a hard break inside the printed path must still fail.
+	screen := p.mustRun("capture-pane", "-p", "-J")
 	dirs, err := filepath.Glob(filepath.Join(diagnosticBase(p), "run-*"))
 	if err != nil || len(dirs) != 1 {
 		p.t.Fatalf("want one diagnostic run, got %d (%v)", len(dirs), err)
 	}
 	dir := dirs[0]
-	if !strings.Contains(screen, startupLogHint) || !strings.Contains(screen, filepath.Base(dir)) {
+	if !strings.Contains(screen, startupLogHint+" "+strconv.Quote(dir)) {
 		p.t.Fatal("missing diagnostic path after exit")
 	}
 	if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0700 {
