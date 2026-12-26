@@ -259,6 +259,8 @@ done:
 }
 func (c *tabController) event(ev tabEvent) {
 	if ev.Action == "status" {
+		c.mu.Lock()
+		defer c.mu.Unlock()
 		_ = c.state.Update(ev.ID, func(t *tabstate.Tab) error {
 			harness := t.Settings.Harness
 			if store.ValidHarness(ev.Settings.Harness) {
@@ -525,6 +527,18 @@ func (c *tabController) takeTask(id string) string {
 }
 
 func (c *tabController) create(event tabEvent, fork bool) string {
+	pending := c.registerTab(event, fork)
+	if pending == "" {
+		return ""
+	}
+	c.initialize(pending, func(ctx context.Context) error { return c.launchWithContext(ctx, pending, true) })
+	return pending
+}
+
+// A finishing status cannot slip between reading the parent and registering its draft.
+func (c *tabController) registerTab(event tabEvent, fork bool) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	id, path, leaf := event.ID, event.Path, event.Leaf
 	task := strings.TrimSpace(event.Task)
 	var parent tabstate.Tab
@@ -571,7 +585,7 @@ func (c *tabController) create(event tabEvent, fork bool) string {
 		if !historical {
 			if parentDraft {
 				pending.CheckpointTab = parent.CheckpointTab
-			} else if task != "" || parent.Status == tabstate.StatusRunning || parent.Status == tabstate.StatusWaiting {
+			} else if parent.Status == tabstate.StatusRunning || parent.Status == tabstate.StatusWaiting {
 				pending.CheckpointTab = id
 			}
 		}
@@ -579,7 +593,6 @@ func (c *tabController) create(event tabEvent, fork bool) string {
 	if err = c.state.Add(&pending); err != nil {
 		return ""
 	}
-	c.mu.Lock()
 	c.active = pending.ID
 	if task != "" {
 		if c.tasks == nil {
@@ -587,8 +600,6 @@ func (c *tabController) create(event tabEvent, fork bool) string {
 		}
 		c.tasks[pending.ID] = task
 	}
-	c.mu.Unlock()
-	c.initialize(pending.ID, func(ctx context.Context) error { return c.launchWithContext(ctx, pending.ID, true) })
 	return pending.ID
 }
 func (c *tabController) sessionDir(worktree string) string {

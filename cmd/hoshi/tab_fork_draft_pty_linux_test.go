@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -131,12 +132,22 @@ func TestForkDraftTabsPTY(t *testing.T) {
 	waitDraft()
 	assertGit(0)
 	assertQuiet()
+	// Keep a shared turn lock across both replies. The exclusive pin worker
+	// must not determine the fork leaf by when it happens to run.
+	t.Setenv("XDG_STATE_HOME", filepath.Join(p.dir, "home", "state"))
+	unlock, err := tabWorkspaceLock(t.Context(), p.work, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	releasePin := sync.OnceFunc(unlock)
+	defer releasePin()
 	releaseParent()
 	p.keys("M-Left")
 	p.waitText("fixture-fork-reply")
 	submit("later-parent-message")
 	awaitPrompt("later-parent-message", false)
 	p.waitScreen("second parent reply", func(s string) bool { return strings.Count(s, "fixture-fork-reply") == 2 })
+	releasePin()
 	p.keys("M-Right")
 	waitDraft()
 	assertGit(0)

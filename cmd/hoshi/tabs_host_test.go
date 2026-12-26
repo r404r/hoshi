@@ -151,3 +151,49 @@ func TestTabForkPinsParentHarnessDespiteOtherTabPreferences(t *testing.T) {
 		t.Fatalf("child harness = %q, err = %v; want readonly", got, err)
 	}
 }
+
+func TestForkPinsFirstFinishedTurnBeforeWorker(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", root)
+	for _, end := range []string{"idle", "failed"} {
+		t.Run(end, func(t *testing.T) {
+			// Register real drafts but do not launch a PTY. Hold the worker until both turns finish.
+			c := &tabController{state: tabstate.NewWindow(root), closing: true}
+			parent := tabstate.Tab{Worktree: root, SessionPath: "parent", Leaf: "start", Status: tabstate.StatusRunning}
+			if err := c.state.Add(&parent); err != nil {
+				t.Fatal(err)
+			}
+			id := c.create(tabEvent{ID: parent.ID}, true)
+			history := c.create(tabEvent{ID: parent.ID, Path: "parent", Leaf: "start", Checkpoint: true}, true)
+			draft, err := c.lookup(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			gate := make(chan struct{})
+			done := make(chan error, 1)
+			go func() { <-gate; done <- c.pinParentCheckpoint(t.Context(), &draft) }()
+			report := func(status, leaf string) {
+				c.event(tabEvent{ID: parent.ID, Action: "status", Status: status, Path: "parent", Leaf: leaf})
+			}
+			report("waiting", "partial")
+			report("running", "partial")
+			report(end, "first")
+			report("running", "first")
+			report("idle", "second")
+			close(gate)
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			if draft.ParentLeaf != "first" {
+				t.Errorf("late worker got %q", draft.ParentLeaf)
+			}
+			saved, err := c.lookup(id)
+			if err != nil || saved.ParentSession != "parent" || saved.ParentLeaf != "first" || saved.CheckpointTab != "" {
+				t.Fatalf("saved checkpoint: %+v %v", saved, err)
+			}
+			if h, err := c.lookup(history); err != nil || h.ParentLeaf != "start" || h.CheckpointTab != "" {
+				t.Fatalf("historical checkpoint changed: %+v %v", h, err)
+			}
+		})
+	}
+}

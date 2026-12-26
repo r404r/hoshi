@@ -171,6 +171,20 @@ func (s *Store) Update(id string, change func(*Tab) error) error {
 		}
 		tab.UpdatedAt = time.Now().UTC()
 		s.window.Tabs[i] = tab
+		// The snapshot worker may not acquire its checkout lock until another
+		// turn has run. Publish this turn's leaf and resolve its waiters together.
+		if (original.Status == StatusRunning || original.Status == StatusWaiting) && (tab.Status == StatusIdle || tab.Status == StatusFailed || tab.Status == StatusInterrupted || tab.Status == StatusCompleted) {
+			for j := range s.window.Tabs {
+				draft := &s.window.Tabs[j]
+				if draft.CheckpointTab == id {
+					if tab.SessionPath != "" {
+						draft.ParentSession, draft.ParentLeaf = tab.SessionPath, tab.Leaf
+					}
+					draft.CheckpointTab = ""
+					draft.UpdatedAt = tab.UpdatedAt
+				}
+			}
+		}
 		if !tab.Open && s.window.ActiveTab == id {
 			s.window.ActiveTab = ""
 		}

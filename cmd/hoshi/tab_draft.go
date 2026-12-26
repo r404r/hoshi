@@ -174,6 +174,8 @@ func (c *tabController) refreshParentCheckpoint(tab *tabstate.Tab) error {
 	if tab.CheckpointTab == "" {
 		return nil
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	latest, err := c.lookup(tab.ID)
 	if err != nil {
 		return err
