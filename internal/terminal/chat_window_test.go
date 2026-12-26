@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
@@ -426,26 +427,31 @@ func TestToolCallsFoldIntoPerTurnSummaryAndToggleOnClick(t *testing.T) {
 }
 
 func TestQueuedWheelScrollCanBeCancelled(t *testing.T) {
-	var out bytes.Buffer
-	v := NewChatWindow(&out, func() (int, int, int) { return 80, 1, 6 })
-	_, _ = v.Write([]byte("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n"))
-	v.QueueScrollLines(3)
-	v.CancelPendingScroll()
-	time.Sleep(50 * time.Millisecond)
-	v.mu.Lock()
-	offset := v.offset
-	v.mu.Unlock()
-	if offset != 0 {
-		t.Fatalf("cancelled scroll moved viewport to %d", offset)
-	}
-	v.QueueScrollLines(2)
-	time.Sleep(60 * time.Millisecond)
-	v.mu.Lock()
-	offset = v.offset
-	v.mu.Unlock()
-	if offset != 2 {
-		t.Fatalf("queued wheel steps were not coalesced: offset=%d", offset)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		var out bytes.Buffer
+		v := NewChatWindow(&out, func() (int, int, int) { return 80, 1, 6 })
+		_, _ = v.Write([]byte("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n"))
+		v.QueueScrollLines(3)
+		v.CancelPendingScroll()
+		time.Sleep(36 * time.Millisecond)
+		synctest.Wait()
+		v.mu.Lock()
+		offset := v.offset
+		v.mu.Unlock()
+		if offset != 0 {
+			t.Fatalf("cancelled scroll moved viewport to %d", offset)
+		}
+		v.QueueScrollLines(1)
+		v.QueueScrollLines(1)
+		time.Sleep(36 * time.Millisecond)
+		synctest.Wait()
+		v.mu.Lock()
+		offset = v.offset
+		v.mu.Unlock()
+		if offset != 2 {
+			t.Fatalf("queued wheel steps were not coalesced: offset=%d", offset)
+		}
+	})
 }
 
 func TestTranscriptRestoreFlushesWheelBeforeChangingViewport(t *testing.T) {
