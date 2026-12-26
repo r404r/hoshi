@@ -135,16 +135,17 @@ func TestSidebarRedesignBrowser(t *testing.T) {
 	script := `(async()=>{
  const assert=(ok,label)=>{if(!ok)throw Error(label)};
  await browserWait(()=>$('list').textContent.includes('Main Chat')&&$('list').textContent.includes('Pi Chat'),'named sessions loaded');
+ if(document.body.classList.contains('collapsed')) $('railExpand').click();
  // 1. Scanning indicator is a tiny inline dot inside .recent-header with zero text
  const dot=$('indexStatus');
  assert(!dot.hidden&&dot.dataset.status==='scanning'&&dot.textContent==='','scanning indicator uses dot with no text');
  assert(dot.closest('.recent-header')!==null&&dot.getBoundingClientRect().height<=10,'dot lives inline inside recent-header');
  // 2. No redundant "其他会话" wrapper when no folders exist; star filter toggle works
  assert(!$('list').textContent.includes('其他会话')&&!$('list').textContent.includes('Unfiled'),'no redundant unfiled header');
- const starBtn=$('starFilterBtn');
- assert(starBtn&&starBtn.closest('.recent-header')!==null&&starBtn.getAttribute('aria-pressed')==='false','star filter lives in recent-header');
+ const starBtn=$('starFilterTab');
+ assert(starBtn&&starBtn.getBoundingClientRect().width>0&&starBtn.closest('.recent-header')!==null&&starBtn.getAttribute('aria-pressed')==='false','star filter lives in recent-header');
  starBtn.click();
- assert(starBtn.getAttribute('aria-pressed')==='true'&&!$('list').textContent.includes('Main Chat'),'star filter filters unpinned sessions');
+ assert(starBtn.getAttribute('aria-pressed')==='true'&&$('list').textContent.includes('Pi Chat')&&!$('list').textContent.includes('Main Chat'),'star filter filters unpinned sessions');
  starBtn.click();
  assert(starBtn.getAttribute('aria-pressed')==='false'&&$('list').textContent.includes('Main Chat'),'star filter restores sessions');
  // 3. Empty/untitled sessions collapsed in dedicated bucket at bottom & cleanable
@@ -193,7 +194,7 @@ func TestSidebarRedesignBrowser(t *testing.T) {
 			w.Header().Set("X-Hoshi-Index-Status", "scanning")
 			rows := []string{
 				`{"id":"h1","name":"Main Chat","updated":"2026-12-23T14:00:00Z"}`,
-				`{"id":"pi-1","name":"Pi Chat","source":"pi","updated":"2026-12-23T13:00:00Z"}`,
+				`{"id":"pi-1","name":"Pi Chat","source":"pi","pinned":true,"updated":"2026-12-23T13:00:00Z"}`,
 			}
 			if deleted.Load() < 2 {
 				rows = append(rows,
